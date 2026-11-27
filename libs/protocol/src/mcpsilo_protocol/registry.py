@@ -2,6 +2,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from mcpsilo_protocol.files import write_private
+
 REGISTRY_FILE = "registry.json"
 
 
@@ -23,11 +25,7 @@ class Registry(BaseModel):
         return cls.model_validate_json(file.read_text()) if file.exists() else cls()
 
     def save(self, folder: Path) -> None:
-        folder.mkdir(parents=True, exist_ok=True)
-        temporary = folder / f".{REGISTRY_FILE}.tmp"
-        temporary.write_text(self.model_dump_json(indent=2))
-        temporary.chmod(0o600)
-        temporary.replace(folder / REGISTRY_FILE)
+        write_private(folder / REGISTRY_FILE, self.model_dump_json(indent=2))
 
     def find(self, name: str) -> RegistryProject | None:
         return next((project for project in self.projects if project.name == name), None)

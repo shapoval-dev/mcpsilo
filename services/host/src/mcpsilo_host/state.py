@@ -34,14 +34,6 @@ class Directories:
             path.touch(mode=0o444)
         return path
 
-    def entry_token(self) -> str:
-        path = self.state / "entry.token"
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.touch(mode=0o600)
-            path.write_text(new_token())
-        return path.read_text().strip()
-
 
 def new_token() -> str:
     return secrets.token_urlsafe(32)

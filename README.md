@@ -28,6 +28,15 @@ mcpsilo login                    # shell inside the sandbox
 mcpsilo ls                       # all projects and their state
 ```
 
-Connect any MCP client to `http://127.0.0.1:8100/mcp` with the header `Authorization: Bearer <token>`, where the token is printed by `mcpsilo token`. The tools are `list_projects` and `run_command(project, command, cwd, timeout_seconds)`. Publishing the port beyond this machine (tunnel, VPN) is up to you.
+Connect any MCP client to `http://127.0.0.1:8100/mcp` with the header `Authorization: Bearer <token>`. Each client gets its own token, so you can tell clients apart in the edge log and cut one off without touching the others:
+
+```sh
+mcpsilo token add claude         # issue a token for a client; it starts with the name, claude-...
+mcpsilo token ls                 # tokens and who they belong to
+mcpsilo token rotate claude      # new token for the same client; the old one stops working at once
+mcpsilo token rm claude          # revoke the client's access
+```
+
+The tools are `list_projects` and `run_command(project, command, cwd, timeout_seconds)`. Publishing the port beyond this machine (tunnel, VPN) is up to you.
 
 Configuration lives in `~/.config/mcpsilo/config.toml`, state in `~/.local/state/mcpsilo/`.

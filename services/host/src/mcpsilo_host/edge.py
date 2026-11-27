@@ -30,7 +30,6 @@ class ProjectNetwork:
 class Edge:
     podman: Podman
     registry: Path
-    entry_token: str
 
     def up(self) -> None:
         if not self.podman.exists("network", EGRESS_NETWORK):
@@ -55,8 +54,6 @@ class Edge:
                     f"127.0.0.1:{HOST_PORT}:8100",
                     "--volume",
                     f"{self.registry}:/registry:ro,Z",
-                    "--env",
-                    f"MCPSILO_ENTRY_TOKEN={self.entry_token}",
                 ],
                 image,
             )

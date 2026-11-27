@@ -2,6 +2,8 @@ import argparse
 import sys
 from pathlib import Path
 
+from mcpsilo_protocol import AccessList, AccessNameError
+
 from mcpsilo_host.gvisor import GVisorError, ensure_runsc
 from mcpsilo_host.images import build_edge_image, build_sandbox_image
 from mcpsilo_host.podman import Podman, PodmanError
@@ -17,7 +19,7 @@ def main() -> None:
     try:
         match arguments.command:
             case "token":
-                print(directories.entry_token())
+                _token(directories, arguments)
             case "install":
                 _install(directories)
             case "ls":
@@ -38,7 +40,7 @@ def main() -> None:
             case "login":
                 project = _current(ProjectsConfig(directories.config).load())
                 sys.exit(_lifecycle(directories).sandbox(project).login())
-    except (ProjectPathError, PodmanError, GVisorError, SetupError) as error:
+    except (ProjectPathError, PodmanError, GVisorError, SetupError, AccessNameError) as error:
         sys.exit(f"mcpsilo: {error}")
 
 
@@ -55,7 +57,31 @@ def _install(directories: Directories) -> None:
     enable_lingering()
     _print_states(_lifecycle(directories).reconcile())
     print(f"service: {unit} (starts at boot without a login)")
-    print("MCP: http://127.0.0.1:8100/mcp, header Authorization: Bearer <mcpsilo token>")
+    print(
+        "MCP: http://127.0.0.1:8100/mcp, header Authorization: Bearer <token>; issue one with: mcpsilo token add <name>"
+    )
+
+
+def _token(directories: Directories, arguments: argparse.Namespace) -> None:
+    access = AccessList.load(directories.registry)
+    match arguments.action:
+        case "ls":
+            for entry in access.tokens:
+                print(f"{entry.name}  {entry.token}")
+        case "add" | "rotate":
+            exists = any(entry.name == arguments.name for entry in access.tokens)
+            if arguments.action == "add" and exists:
+                sys.exit(f"mcpsilo: token {arguments.name} exists; use mcpsilo token rotate {arguments.name}")
+            if arguments.action == "rotate" and not exists:
+                sys.exit(f"mcpsilo: no token named {arguments.name}")
+            token = access.issue(arguments.name)
+            access.save(directories.registry)
+            print(token)
+        case "rm":
+            if not access.revoke(arguments.name):
+                sys.exit(f"mcpsilo: no token named {arguments.name}")
+            access.save(directories.registry)
+            print(f"{arguments.name}: revoked")
 
 
 def _switch(directories: Directories, arguments: argparse.Namespace) -> None:
@@ -116,7 +142,17 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("down", help="stop this folder's sandbox; it stays in the config")
     commands.add_parser("ls", help="list projects and their state")
     commands.add_parser("login", help="shell inside this folder's sandbox")
-    commands.add_parser("token", help="print the MCP entry token")
+    token = commands.add_parser("token", help="MCP access tokens, one per client")
+    actions = token.add_subparsers(dest="action", required=True)
+    actions.add_parser("ls", help="list tokens and who they belong to")
+    for action, text in (
+        ("add", "issue a token for a new client"),
+        ("rotate", "replace a client's token; the old one stops working"),
+        ("rm", "revoke a client's token"),
+    ):
+        actions.add_parser(action, help=text).add_argument(
+            "name", help="who the token is for, for example claude or gpt"
+        )
     commands.add_parser("install", help="check the machine, fetch gVisor, build images, start at boot")
     commands.add_parser("reconcile", help="bring containers to the config")
     return parser
