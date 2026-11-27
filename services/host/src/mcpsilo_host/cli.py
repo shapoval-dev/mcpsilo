@@ -3,10 +3,11 @@ import sys
 from pathlib import Path
 
 from mcpsilo_host.gvisor import GVisorError, ensure_runsc
+from mcpsilo_host.images import build_edge_image, build_sandbox_image
 from mcpsilo_host.podman import Podman, PodmanError
 from mcpsilo_host.projects import Image, Project, ProjectPathError, ProjectsConfig, check_project, new_project
 from mcpsilo_host.reconcile import Lifecycle, ProjectState
-from mcpsilo_host.service import current_executable, install_unit
+from mcpsilo_host.service import SetupError, check_prerequisites, current_executable, enable_lingering, install_unit
 from mcpsilo_host.state import Directories
 
 
@@ -17,8 +18,8 @@ def main() -> None:
         match arguments.command:
             case "token":
                 print(directories.entry_token())
-            case "service":
-                print(f"installed {install_unit(current_executable())}")
+            case "install":
+                _install(directories)
             case "ls":
                 lifecycle = _lifecycle(directories)
                 _print_states(
@@ -37,8 +38,24 @@ def main() -> None:
             case "login":
                 project = _current(ProjectsConfig(directories.config).load())
                 sys.exit(_lifecycle(directories).sandbox(project).login())
-    except (ProjectPathError, PodmanError, GVisorError) as error:
+    except (ProjectPathError, PodmanError, GVisorError, SetupError) as error:
         sys.exit(f"mcpsilo: {error}")
+
+
+def _install(directories: Directories) -> None:
+    check_prerequisites()
+    print("gVisor ...", flush=True)
+    ensure_runsc(directories.data)
+    podman = Podman()
+    print("images ...", flush=True)
+    build_edge_image(podman)
+    for image in Image:
+        build_sandbox_image(podman, image)
+    unit = install_unit(current_executable())
+    enable_lingering()
+    _print_states(_lifecycle(directories).reconcile())
+    print(f"service: {unit} (starts at boot without a login)")
+    print("MCP: http://127.0.0.1:8100/mcp, header Authorization: Bearer <mcpsilo token>")
 
 
 def _switch(directories: Directories, arguments: argparse.Namespace) -> None:
@@ -100,6 +117,6 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("ls", help="list projects and their state")
     commands.add_parser("login", help="shell inside this folder's sandbox")
     commands.add_parser("token", help="print the MCP entry token")
-    commands.add_parser("service", help="install the systemd user unit that starts projects at boot")
+    commands.add_parser("install", help="check the machine, fetch gVisor, build images, start at boot")
     commands.add_parser("reconcile", help="bring containers to the config")
     return parser

@@ -12,11 +12,21 @@ mcpsilo = "mcpsilo_host.cli:main"
 mcpsilo-protocol = { workspace = true }
 
 [build-system]
-requires = ["uv_build>=0.11,<0.12"]
-build-backend = "uv_build"
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
 
 [tool.mypy]
 strict = true
 
-[tool.uv.build-backend]
-module-name = "mcpsilo_host"
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcpsilo_host"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"../../images" = "mcpsilo_host/bundle/images"
+"../../libs/protocol/pyproject.toml" = "mcpsilo_host/bundle/libs/protocol/pyproject.toml"
+"../../libs/protocol/src" = "mcpsilo_host/bundle/libs/protocol/src"
+"../../services/executor/pyproject.toml" = "mcpsilo_host/bundle/services/executor/pyproject.toml"
+"../../services/executor/src" = "mcpsilo_host/bundle/services/executor/src"
+"../../services/gateway/pyproject.toml" = "mcpsilo_host/bundle/services/gateway/pyproject.toml"
+"../../services/gateway/src" = "mcpsilo_host/bundle/services/gateway/src"
+"../../.containerignore" = "mcpsilo_host/bundle/.containerignore"

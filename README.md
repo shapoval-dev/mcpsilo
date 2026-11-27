@@ -1,0 +1,33 @@
+# mcpsilo
+
+One MCP entry point for AI agents, and an isolated sandbox per project folder. Each folder you add gets its own rootless Podman container under gVisor: the agent runs shell commands there, sees the project as `/workspace`, and does not see the rest of the machine, the home network or other projects. Internet access goes through a proxy that allows only ports 80 and 443 and no private addresses.
+
+## Requirements
+
+Linux with systemd, rootless Podman, cgroups v2 and [uv](https://docs.astral.sh/uv/). No root needed.
+
+## Install
+
+```sh
+uv tool install "git+<repository URL>#subdirectory=services/host"
+mcpsilo install
+```
+
+`mcpsilo install` checks the machine, downloads gVisor, builds the images, and enables a systemd user service that starts the projects that are on at boot, without a login.
+
+## Use
+
+In a project folder:
+
+```sh
+mcpsilo up                       # add this folder and start its sandbox (Ubuntu by default)
+mcpsilo up --image alpine        # change the image; the sandbox is recreated
+mcpsilo up --exclude .env        # hide paths (repeatable), or --include src to mount only some folders
+mcpsilo down                     # stop the sandbox; installed packages are kept
+mcpsilo login                    # shell inside the sandbox
+mcpsilo ls                       # all projects and their state
+```
+
+Connect any MCP client to `http://127.0.0.1:8100/mcp` with the header `Authorization: Bearer <token>`, where the token is printed by `mcpsilo token`. The tools are `list_projects` and `run_command(project, command, cwd, timeout_seconds)`. Publishing the port beyond this machine (tunnel, VPN) is up to you.
+
+Configuration lives in `~/.config/mcpsilo/config.toml`, state in `~/.local/state/mcpsilo/`.

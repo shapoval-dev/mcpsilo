@@ -37,6 +37,13 @@ class Edge:
             self.podman.create_network(EGRESS_NETWORK, internal=False)
         if self.podman.exists("container", CONTAINER) and self.podman.container_label(CONTAINER, OWNER_KEY) != "true":
             raise PodmanError(f"container {CONTAINER} exists but is not mcpsilo's; not touching it")
+        image = ensure_edge_image(self.podman)
+        if self.podman.exists("container", CONTAINER) and self.podman.container_image_id(
+            CONTAINER
+        ) != self.podman.image_id(image):
+            self.podman.stop(CONTAINER)
+            self.podman.stop_scope(SCOPE)
+            self.podman.remove(CONTAINER)
         if not self.podman.exists("container", CONTAINER):
             self.registry.mkdir(parents=True, exist_ok=True)
             self.podman.create(
@@ -51,7 +58,7 @@ class Edge:
                     "--env",
                     f"MCPSILO_ENTRY_TOKEN={self.entry_token}",
                 ],
-                ensure_edge_image(self.podman),
+                image,
             )
         if not self.podman.is_running(CONTAINER):
             self.podman.stop_scope(SCOPE)

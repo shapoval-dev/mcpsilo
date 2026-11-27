@@ -25,6 +25,12 @@ class Podman:
         )
         return "" if value == "<no value>" else value
 
+    def image_id(self, tag: str) -> str:
+        return self._output(["podman", "image", "inspect", "--format", "{{.Id}}", tag])
+
+    def container_image_id(self, container: str) -> str:
+        return self._output(["podman", "container", "inspect", "--format", "{{.Image}}", container])
+
     def container_env(self, container: str, variable: str) -> str:
         lines = self._output(
             ["podman", "container", "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", container]
