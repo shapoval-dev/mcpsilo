@@ -2,43 +2,104 @@ import argparse
 import sys
 from pathlib import Path
 
-from mcpsilo_host.edge import Edge
 from mcpsilo_host.gvisor import GVisorError, ensure_runsc
 from mcpsilo_host.podman import Podman, PodmanError
-from mcpsilo_host.projects import Image, ProjectPathError, project_at
-from mcpsilo_host.sandbox import Sandbox
+from mcpsilo_host.projects import Image, Project, ProjectPathError, ProjectsConfig, check_project, new_project
+from mcpsilo_host.reconcile import Lifecycle, ProjectState
+from mcpsilo_host.service import current_executable, install_unit
 from mcpsilo_host.state import Directories
 
 
 def main() -> None:
     arguments = _parser().parse_args()
     directories = Directories.from_environment()
-    if arguments.command == "token":
-        print(directories.entry_token())
-        return
     try:
-        project = project_at(Path.cwd(), Image(arguments.image), arguments.include, arguments.exclude)
-        podman = Podman()
-        edge = Edge(podman, directories.registry, directories.entry_token())
-        sandbox = Sandbox(project, podman, edge, ensure_runsc(directories.data), directories.empty_file())
         match arguments.command:
-            case "up":
-                sandbox.up()
-                print(f"{project.name}: up")
-            case "down":
-                sandbox.down()
-                print(f"{project.name}: down")
+            case "token":
+                print(directories.entry_token())
+            case "service":
+                print(f"installed {install_unit(current_executable())}")
+            case "ls":
+                lifecycle = _lifecycle(directories)
+                _print_states(
+                    [
+                        ProjectState(project, lifecycle.sandbox(project).is_running())
+                        for project in ProjectsConfig(directories.config).load()
+                    ]
+                )
+            case "reconcile":
+                states = _lifecycle(directories).reconcile()
+                _print_states(states)
+                if any(state.error for state in states):
+                    sys.exit(1)
+            case "up" | "down":
+                _switch(directories, arguments)
             case "login":
-                sys.exit(sandbox.login())
+                project = _current(ProjectsConfig(directories.config).load())
+                sys.exit(_lifecycle(directories).sandbox(project).login())
     except (ProjectPathError, PodmanError, GVisorError) as error:
         sys.exit(f"mcpsilo: {error}")
 
 
+def _switch(directories: Directories, arguments: argparse.Namespace) -> None:
+    config = ProjectsConfig(directories.config)
+    projects = config.load()
+    folder = Path.cwd().resolve()
+    existing = next((project for project in projects if project.path == folder), None)
+    if existing is None and arguments.command == "down":
+        raise ProjectPathError(f"{folder} is not a mcpsilo project")
+    base = existing if existing is not None else new_project(folder)
+    changed = base.with_changes(
+        Image(arguments.image) if getattr(arguments, "image", None) else None,
+        getattr(arguments, "include", None) or None,
+        getattr(arguments, "exclude", None) or None,
+        enabled=arguments.command == "up",
+    )
+    if changed.enabled:
+        check_project(changed, projects, directories.own)
+    config.save(
+        [changed if project.path == folder else project for project in projects] if existing else [*projects, changed]
+    )
+    states = _lifecycle(directories).reconcile()
+    state = next(state for state in states if state.project.path == folder)
+    _print_states([state])
+    if state.error:
+        sys.exit(1)
+
+
+def _current(projects: list[Project]) -> Project:
+    folder = Path.cwd().resolve()
+    for project in projects:
+        if project.path == folder:
+            return project
+    raise ProjectPathError(f"{folder} is not a mcpsilo project")
+
+
+def _lifecycle(directories: Directories) -> Lifecycle:
+    return Lifecycle(directories, Podman(), ensure_runsc(directories.data))
+
+
+def _print_states(states: list[ProjectState]) -> None:
+    for state in states:
+        status = "running" if state.running else ("on, not running" if state.project.enabled else "off")
+        line = f"{state.project.name}  {status}  {state.project.image.value}  {state.project.path}"
+        print(f"{line}  error: {state.error}" if state.error else line)
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="mcpsilo", description="Isolated sandbox for the project in this folder")
-    parser.add_argument("command", choices=["up", "down", "login", "token"])
-    parser.add_argument("--image", choices=[image.value for image in Image], default=Image.UBUNTU.value)
-    paths = parser.add_mutually_exclusive_group()
-    paths.add_argument("--include", action="append", default=[], metavar="PATH", help="mount only this folder")
-    paths.add_argument("--exclude", action="append", default=[], metavar="PATH", help="hide this path")
+    parser = argparse.ArgumentParser(
+        prog="mcpsilo", description="Isolated sandboxes for project folders, one MCP entry"
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    up = commands.add_parser("up", help="add this folder if needed and start its sandbox")
+    up.add_argument("--image", choices=[image.value for image in Image])
+    paths = up.add_mutually_exclusive_group()
+    paths.add_argument("--include", action="append", metavar="PATH", help="mount only this folder (repeatable)")
+    paths.add_argument("--exclude", action="append", metavar="PATH", help="hide this path (repeatable)")
+    commands.add_parser("down", help="stop this folder's sandbox; it stays in the config")
+    commands.add_parser("ls", help="list projects and their state")
+    commands.add_parser("login", help="shell inside this folder's sandbox")
+    commands.add_parser("token", help="print the MCP entry token")
+    commands.add_parser("service", help="install the systemd user unit that starts projects at boot")
+    commands.add_parser("reconcile", help="bring containers to the config")
     return parser

@@ -20,6 +20,10 @@ class Directories:
         )
 
     @property
+    def own(self) -> list[Path]:
+        return [self.config, self.state, self.data]
+
+    @property
     def registry(self) -> Path:
         return self.state / "registry"
 

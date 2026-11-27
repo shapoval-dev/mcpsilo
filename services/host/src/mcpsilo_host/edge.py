@@ -3,9 +3,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mcpsilo_host.images import ensure_edge_image
-from mcpsilo_host.podman import Podman
+from mcpsilo_host.podman import OWNER_KEY, Podman, PodmanError
 
 CONTAINER = "mcpsilo-edge"
+SCOPE = "mcpsilo-edge"
 EGRESS_NETWORK = "mcpsilo-egress"
 HOST_PORT = 8100
 PROXY_PORT = 3128
@@ -34,6 +35,8 @@ class Edge:
     def up(self) -> None:
         if not self.podman.exists("network", EGRESS_NETWORK):
             self.podman.create_network(EGRESS_NETWORK, internal=False)
+        if self.podman.exists("container", CONTAINER) and self.podman.container_label(CONTAINER, OWNER_KEY) != "true":
+            raise PodmanError(f"container {CONTAINER} exists but is not mcpsilo's; not touching it")
         if not self.podman.exists("container", CONTAINER):
             self.registry.mkdir(parents=True, exist_ok=True)
             self.podman.create(
@@ -47,13 +50,12 @@ class Edge:
                     f"{self.registry}:/registry:ro,Z",
                     "--env",
                     f"MCPSILO_ENTRY_TOKEN={self.entry_token}",
-                    "--restart",
-                    "unless-stopped",
                 ],
                 ensure_edge_image(self.podman),
             )
         if not self.podman.is_running(CONTAINER):
-            self.podman.start(CONTAINER)
+            self.podman.stop_scope(SCOPE)
+            self.podman.start_in_scope(CONTAINER, SCOPE, limits=(), runtime=())
 
     def network_for(self, project_name: str) -> ProjectNetwork:
         name = f"mcpsilo-{project_name}"

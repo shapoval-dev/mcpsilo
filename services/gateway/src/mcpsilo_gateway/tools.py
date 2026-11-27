@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import httpx
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcpsilo_protocol import CommandRequest, CommandResult, Registry
@@ -36,6 +37,9 @@ def build_server(registry_folder: Path) -> MCPServer:
             raise ToolError(f"unknown project {project}; call list_projects")
         if not entry.running:
             raise ToolError(f"project {project} is down; the owner starts it with mcpsilo up")
-        return await execute(entry, CommandRequest(command=command, cwd=cwd, timeout_seconds=timeout_seconds))
+        try:
+            return await execute(entry, CommandRequest(command=command, cwd=cwd, timeout_seconds=timeout_seconds))
+        except httpx.HTTPError as error:
+            raise ToolError(f"sandbox of {project} did not answer: {error}") from error
 
     return server
