@@ -1,4 +1,4 @@
-PACKAGES := services/host services/executor libs/protocol
+PACKAGES := services/host services/executor services/gateway libs/protocol
 
 .PHONY: check
 

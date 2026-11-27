@@ -1,0 +1,14 @@
+FROM docker.io/library/alpine:3.23
+
+RUN apk add --no-cache python3 squid
+
+COPY libs/protocol /opt/mcpsilo/src/protocol
+COPY services/gateway /opt/mcpsilo/src/gateway
+RUN python3 -m venv /opt/mcpsilo/venv \
+    && /opt/mcpsilo/venv/bin/pip install --no-cache-dir /opt/mcpsilo/src/protocol /opt/mcpsilo/src/gateway
+
+COPY images/edge/squid.conf /etc/squid/squid.conf
+COPY --chmod=755 images/edge/entrypoint.sh /usr/local/bin/entrypoint.sh
+
+EXPOSE 8100 3128
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

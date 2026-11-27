@@ -1,4 +1,5 @@
 import os
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,12 +19,28 @@ class Directories:
             data=_xdg("XDG_DATA_HOME", home / ".local" / "share") / "mcpsilo",
         )
 
+    @property
+    def registry(self) -> Path:
+        return self.state / "registry"
+
     def empty_file(self) -> Path:
         path = self.state / "empty"
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch(mode=0o444)
         return path
+
+    def entry_token(self) -> str:
+        path = self.state / "entry.token"
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch(mode=0o600)
+            path.write_text(new_token())
+        return path.read_text().strip()
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(32)
 
 
 def _xdg(variable: str, default: Path) -> Path:

@@ -1,0 +1,24 @@
+[project]
+name = "mcpsilo-gateway"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "mcpsilo-protocol",
+    "mcp==2.2.0",
+    "httpx>=0.28,<1",
+    "starlette>=0.48,<1",
+    "uvicorn>=0.38,<1",
+]
+
+[project.scripts]
+mcpsilo-gateway = "mcpsilo_gateway.app:main"
+
+[tool.uv.sources]
+mcpsilo-protocol = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.mypy]
+strict = true

@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 EXECUTOR_PORT = 8080
 EXECUTE_PATH = "/commands"
 WORKSPACE = "/workspace"
+EXECUTOR_TOKEN_VARIABLE = "MCPSILO_EXECUTOR_TOKEN"
 
 
 class CommandRequest(BaseModel):
