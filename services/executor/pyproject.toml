@@ -1,0 +1,23 @@
+[project]
+name = "mcpsilo-executor"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "mcpsilo-protocol",
+    "starlette>=0.48,<1",
+    "uvicorn>=0.38,<1",
+    "pydantic>=2.12,<3",
+]
+
+[project.scripts]
+mcpsilo-executor = "mcpsilo_executor.app:main"
+
+[tool.uv.sources]
+mcpsilo-protocol = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.mypy]
+strict = true

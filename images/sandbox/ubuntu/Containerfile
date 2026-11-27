@@ -1,0 +1,14 @@
+FROM docker.io/library/ubuntu:24.04
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash ca-certificates curl git python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY libs/protocol /opt/mcpsilo/src/protocol
+COPY services/executor /opt/mcpsilo/src/executor
+RUN python3 -m venv /opt/mcpsilo/venv \
+    && /opt/mcpsilo/venv/bin/pip install --no-cache-dir /opt/mcpsilo/src/protocol /opt/mcpsilo/src/executor
+
+RUN mkdir -p /workspace
+WORKDIR /workspace
+CMD ["/opt/mcpsilo/venv/bin/mcpsilo-executor"]

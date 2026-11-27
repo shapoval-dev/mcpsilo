@@ -1,0 +1,19 @@
+[project]
+name = "mcpsilo"
+version = "0.1.0"
+description = "One MCP entry point to an isolated gVisor sandbox per project folder"
+requires-python = ">=3.14"
+dependencies = []
+
+[project.scripts]
+mcpsilo = "mcpsilo_host.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.mypy]
+strict = true
+
+[tool.uv.build-backend]
+module-name = "mcpsilo_host"

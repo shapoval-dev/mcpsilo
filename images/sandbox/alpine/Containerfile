@@ -1,0 +1,12 @@
+FROM docker.io/library/alpine:3.23
+
+RUN apk add --no-cache bash coreutils curl git python3 py3-pip
+
+COPY libs/protocol /opt/mcpsilo/src/protocol
+COPY services/executor /opt/mcpsilo/src/executor
+RUN python3 -m venv /opt/mcpsilo/venv \
+    && /opt/mcpsilo/venv/bin/pip install --no-cache-dir /opt/mcpsilo/src/protocol /opt/mcpsilo/src/executor
+
+RUN mkdir -p /workspace
+WORKDIR /workspace
+CMD ["/opt/mcpsilo/venv/bin/mcpsilo-executor"]
