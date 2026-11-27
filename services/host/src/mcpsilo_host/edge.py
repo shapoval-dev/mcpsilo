@@ -1,9 +1,13 @@
+import hashlib
 import ipaddress
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 from mcpsilo_host.images import ensure_edge_image
-from mcpsilo_host.podman import OWNER_KEY, Podman, PodmanError
+from mcpsilo_host.podman import OWNER_KEY, SPEC_KEY, Podman, PodmanError
+
+OUTSIDE_LOGIN_FILE = "access.toml"
 
 CONTAINER = "mcpsilo-edge"
 SCOPE = "mcpsilo-edge"
@@ -27,9 +31,34 @@ class ProjectNetwork:
 
 
 @dataclass(frozen=True)
+class OutsideLogin:
+    team_domain: str
+    audience: str
+
+    @classmethod
+    def load(cls, config: Path) -> "OutsideLogin | None":
+        file = config / OUTSIDE_LOGIN_FILE
+        if not file.exists():
+            return None
+        data = tomllib.loads(file.read_text()).get("cloudflare", {})
+        return cls(team_domain=str(data["team_domain"]).rstrip("/"), audience=str(data["audience"]))
+
+    def environment(self) -> list[str]:
+        return [
+            f"MCPSILO_ACCESS_TEAM_DOMAIN={self.team_domain}",
+            f"MCPSILO_ACCESS_AUDIENCE={self.audience}",
+        ]
+
+
+@dataclass(frozen=True)
 class Edge:
     podman: Podman
     registry: Path
+    outside_login: OutsideLogin | None = None
+
+    def _spec(self, image: str) -> str:
+        parts = [self.podman.image_id(image), *(self.outside_login.environment() if self.outside_login else [])]
+        return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
 
     def up(self) -> None:
         if not self.podman.exists("network", EGRESS_NETWORK):
@@ -37,9 +66,8 @@ class Edge:
         if self.podman.exists("container", CONTAINER) and self.podman.container_label(CONTAINER, OWNER_KEY) != "true":
             raise PodmanError(f"container {CONTAINER} exists but is not mcpsilo's; not touching it")
         image = ensure_edge_image(self.podman)
-        if self.podman.exists("container", CONTAINER) and self.podman.container_image_id(
-            CONTAINER
-        ) != self.podman.image_id(image):
+        spec = self._spec(image)
+        if self.podman.exists("container", CONTAINER) and self.podman.container_label(CONTAINER, SPEC_KEY) != spec:
             self.podman.stop(CONTAINER)
             self.podman.stop_scope(SCOPE)
             self.podman.remove(CONTAINER)
@@ -54,12 +82,18 @@ class Edge:
                     f"127.0.0.1:{HOST_PORT}:8100",
                     "--volume",
                     f"{self.registry}:/registry:ro,Z",
+                    "--label",
+                    f"{SPEC_KEY}={spec}",
+                    *[part for variable in self._environment() for part in ("--env", variable)],
                 ],
                 image,
             )
         if not self.podman.is_running(CONTAINER):
             self.podman.stop_scope(SCOPE)
             self.podman.start_in_scope(CONTAINER, SCOPE, limits=(), runtime=())
+
+    def _environment(self) -> list[str]:
+        return self.outside_login.environment() if self.outside_login is not None else []
 
     def network_for(self, project_name: str) -> ProjectNetwork:
         name = f"mcpsilo-{project_name}"

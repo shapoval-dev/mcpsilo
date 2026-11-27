@@ -510,6 +510,7 @@ dependencies = [
     { name = "httpx" },
     { name = "mcp" },
     { name = "mcpsilo-protocol" },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "starlette" },
     { name = "uvicorn" },
 ]
@@ -519,6 +520,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "mcp", specifier = "==2.2.0" },
     { name = "mcpsilo-protocol", editable = "libs/protocol" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10,<3" },
     { name = "starlette", specifier = ">=0.48,<1" },
     { name = "uvicorn", specifier = ">=0.38,<1" },
 ]

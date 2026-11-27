@@ -3,7 +3,7 @@ from pathlib import Path
 
 from mcpsilo_protocol import Registry, RegistryProject
 
-from mcpsilo_host.edge import Edge
+from mcpsilo_host.edge import Edge, OutsideLogin
 from mcpsilo_host.podman import Podman, PodmanError
 from mcpsilo_host.projects import Project, ProjectPathError, ProjectsConfig, check_project
 from mcpsilo_host.sandbox import Sandbox
@@ -27,7 +27,7 @@ class Lifecycle:
         return Sandbox(project, self.podman, self.edge(), self.runsc, self.directories.empty_file())
 
     def edge(self) -> Edge:
-        return Edge(self.podman, self.directories.registry)
+        return Edge(self.podman, self.directories.registry, OutsideLogin.load(self.directories.config))
 
     def reconcile(self) -> list[ProjectState]:
         projects = ProjectsConfig(self.directories.config).load()

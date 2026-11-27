@@ -37,6 +37,16 @@ mcpsilo token rotate claude      # new token for the same client; the old one st
 mcpsilo token rm claude          # revoke the client's access
 ```
 
+Web clients such as ChatGPT and claude.ai cannot send a header; they sign in with OAuth. Put the port behind Cloudflare Access with Managed OAuth (allow each client's redirect URI, for example `https://chatgpt.com/*` and `https://claude.ai/*`), and tell mcpsilo which Access application to trust in `~/.config/mcpsilo/access.toml`:
+
+```toml
+[cloudflare]
+team_domain = "https://<team>.cloudflareaccess.com"
+audience = "<application AUD tag>"
+```
+
+Run `mcpsilo reconcile` after changing it. Requests that come through Access are logged as `access:<email>`.
+
 The tools are `list_projects` and `run_command(project, command, cwd, timeout_seconds)`. Publishing the port beyond this machine (tunnel, VPN) is up to you.
 
 Configuration lives in `~/.config/mcpsilo/config.toml`, state in `~/.local/state/mcpsilo/`.

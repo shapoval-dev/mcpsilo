@@ -5,6 +5,7 @@ import uvicorn
 from mcp.server.transport_security import TransportSecuritySettings
 
 from mcpsilo_gateway.auth import BearerGuard
+from mcpsilo_gateway.outside_login import AccessSettings, CloudflareAccess
 from mcpsilo_gateway.tools import build_server
 
 SHARED_FOLDER = Path("/registry")
@@ -18,4 +19,6 @@ def main() -> None:
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
         host=LISTEN_HOST,
     )
-    uvicorn.run(BearerGuard(app, SHARED_FOLDER), host=LISTEN_HOST, port=LISTEN_PORT)
+    settings = AccessSettings.from_environment()
+    outside_login = CloudflareAccess(settings) if settings is not None else None
+    uvicorn.run(BearerGuard(app, SHARED_FOLDER, outside_login), host=LISTEN_HOST, port=LISTEN_PORT)

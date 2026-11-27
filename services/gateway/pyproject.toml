@@ -6,6 +6,7 @@ dependencies = [
     "mcpsilo-protocol",
     "mcp==2.2.0",
     "httpx>=0.28,<1",
+    "pyjwt[crypto]>=2.10,<3",
     "starlette>=0.48,<1",
     "uvicorn>=0.38,<1",
 ]
