@@ -32,7 +32,7 @@ list_projects gives the project's visible paths: the parts of the project under 
 folders mounted elsewhere. Then list each visible path two levels deep so you know what you can use. If \
 /root/.claude/rules exists, read every file in it and follow those rules; they come before everything else. Then use \
 /root/.claude/skills: open a skill when its description matches the task, and run its scripts from \
-/root/.claude/tools. These folders are read-only. Keys and local settings are not mounted, so a skill or tool that \
+/root/.claude/tools. These folders may be read-only. Keys and local settings are not mounted, so a skill or tool that \
 needs them may fail; say so and carry on without it.
 
 When the owner asks you for a prompt, handoff or instructions for a future agent, write a complete, ready-to-use \
