@@ -1,3 +1,4 @@
+import hmac
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -14,6 +15,7 @@ class RegistryProject(BaseModel):
     address: str
     token: str
     running: bool
+    key: str = ""
     visible: list[str] = []
 
 
@@ -30,6 +32,10 @@ class Registry(BaseModel):
 
     def find(self, name: str) -> RegistryProject | None:
         return next((project for project in self.projects if project.name == name), None)
+
+    def find_by_key(self, key: str) -> RegistryProject | None:
+        matches = [project for project in self.projects if project.key and hmac.compare_digest(project.key, key)]
+        return matches[0] if matches else None
 
     def put(self, entry: RegistryProject) -> None:
         self.projects = [project for project in self.projects if project.name != entry.name] + [entry]
