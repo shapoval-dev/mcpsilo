@@ -24,6 +24,10 @@ class Directories:
         return [self.config, self.state, self.data]
 
     @property
+    def bash_completion(self) -> Path:
+        return self.data.parent / "bash-completion" / "completions" / "mcpsilo"
+
+    @property
     def registry(self) -> Path:
         return self.state / "registry"
 

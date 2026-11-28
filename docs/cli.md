@@ -26,7 +26,9 @@ Run project-specific commands from the project root.
 | `mcpsilo up --mount ~/.claude/skills:/root/.claude/skills` | Expose an additional host file or directory read-only |
 | `mcpsilo down` | Stop the sandbox while retaining its configuration and installed packages |
 | `mcpsilo login` | Open a shell in the running sandbox |
-| `mcpsilo ls` | List projects, their running state, image and host path |
+| `mcpsilo ls` | List projects, their running state, image, host path and access key |
+| `mcpsilo prompt [NAME]` | Print a ready text for an agent: `@mcpsilo`, project name, folder, access key, the rule to pass the key in every call, and an empty `Task:` line to fill in. Without `NAME` it uses the project of the current folder; with `NAME` it works from anywhere |
+| `mcpsilo completion [--shell bash\|zsh\|fish]` | Print shell code for Tab completion of commands and project names; `mcpsilo install` already enables it for bash through `~/.local/share/bash-completion/completions/mcpsilo` (new shells pick it up); for zsh or fish add `eval "$(mcpsilo completion --shell zsh)"` to the shell's startup file |
 | `mcpsilo reconcile` | Bring running containers into alignment with configuration |
 
 The generated project name includes a short hash of the absolute project path, so same-named folders can be distinguished. Nested or overlapping project roots are rejected.

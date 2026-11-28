@@ -2,24 +2,32 @@ import argparse
 import sys
 from pathlib import Path
 
+import argcomplete
 from mcpsilo_protocol import AccessList, AccessNameError
 
 from mcpsilo_host.gvisor import GVisorError, ensure_runsc
 from mcpsilo_host.images import build_edge_image, build_sandbox_image
 from mcpsilo_host.podman import Podman, PodmanError
 from mcpsilo_host.projects import Image, Project, ProjectPathError, ProjectsConfig, check_project, new_project
+from mcpsilo_host.prompt import agent_prompt
 from mcpsilo_host.reconcile import Lifecycle, ProjectState
 from mcpsilo_host.service import SetupError, check_prerequisites, current_executable, enable_lingering, install_unit
 from mcpsilo_host.state import Directories
 
 
 def main() -> None:
-    arguments = _parser().parse_args()
+    parser = _parser()
+    argcomplete.autocomplete(parser)
+    arguments = parser.parse_args()
     directories = Directories.from_environment()
     try:
         match arguments.command:
             case "token":
                 _token(directories, arguments)
+            case "prompt":
+                print(agent_prompt(_named(ProjectsConfig(directories.config).load(), arguments.project)), end="")
+            case "completion":
+                print(argcomplete.shellcode(["mcpsilo"], shell=arguments.shell))
             case "install":
                 _install(directories)
             case "ls":
@@ -28,7 +36,8 @@ def main() -> None:
                     [
                         ProjectState(project, lifecycle.sandbox(project).is_running())
                         for project in ProjectsConfig(directories.config).load()
-                    ]
+                    ],
+                    show_key=True,
                 )
             case "reconcile":
                 states = _lifecycle(directories).reconcile()
@@ -54,6 +63,8 @@ def _install(directories: Directories) -> None:
     for image in Image:
         build_sandbox_image(podman, image)
     unit = install_unit(current_executable())
+    directories.bash_completion.parent.mkdir(parents=True, exist_ok=True)
+    directories.bash_completion.write_text(argcomplete.shellcode(["mcpsilo"], shell="bash"))
     enable_lingering()
     _print_states(_lifecycle(directories).reconcile())
     print(f"service: {unit} (starts at boot without a login)")
@@ -119,14 +130,29 @@ def _current(projects: list[Project]) -> Project:
     raise ProjectPathError(f"{folder} is not a mcpsilo project")
 
 
+def _named(projects: list[Project], name: str | None) -> Project:
+    if name is None:
+        return _current(projects)
+    for project in projects:
+        if project.name == name:
+            return project
+    raise ProjectPathError(f"no project named {name}; see mcpsilo ls")
+
+
+def _project_names(**_: object) -> list[str]:
+    return [project.name for project in ProjectsConfig(Directories.from_environment().config).load()]
+
+
 def _lifecycle(directories: Directories) -> Lifecycle:
     return Lifecycle(directories, Podman(), ensure_runsc(directories.data))
 
 
-def _print_states(states: list[ProjectState]) -> None:
+def _print_states(states: list[ProjectState], show_key: bool = False) -> None:
     for state in states:
         status = "running" if state.running else ("on, not running" if state.project.enabled else "off")
         line = f"{state.project.name}  {status}  {state.project.image.value}  {state.project.path}"
+        if show_key:
+            line += f"  key: {state.project.key}"
         print(f"{line}  error: {state.error}" if state.error else line)
 
 
@@ -147,7 +173,13 @@ def _parser() -> argparse.ArgumentParser:
         help="show a host folder or file read-only at this sandbox path (repeatable; replaces the stored list)",
     )
     commands.add_parser("down", help="stop this folder's sandbox; it stays in the config")
-    commands.add_parser("ls", help="list projects and their state")
+    commands.add_parser("ls", help="list projects, their state, path and access key")
+    prompt = commands.add_parser("prompt", help="text to hand a project to an agent: name, folder, key, rules")
+    prompt.add_argument(
+        "project", nargs="?", help="project name (Tab completes it); default: the project of this folder"
+    ).completer = _project_names  # type: ignore[attr-defined]
+    completion = commands.add_parser("completion", help="shell code that enables Tab completion")
+    completion.add_argument("--shell", choices=["bash", "zsh", "fish"], default="bash")
     commands.add_parser("login", help="shell inside this folder's sandbox")
     token = commands.add_parser("token", help="MCP access tokens, one per client")
     actions = token.add_subparsers(dest="action", required=True)

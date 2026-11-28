@@ -3,7 +3,7 @@ name = "mcpsilo"
 version = "0.1.0"
 description = "One MCP entry point to an isolated gVisor sandbox per project folder"
 requires-python = ">=3.14"
-dependencies = ["mcpsilo-protocol"]
+dependencies = ["argcomplete>=3.6", "mcpsilo-protocol"]
 
 [project.scripts]
 mcpsilo = "mcpsilo_host.cli:main"
