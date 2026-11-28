@@ -59,6 +59,7 @@ class Lifecycle:
                     address=address,
                     token=token,
                     running=running and project.enabled,
+                    visible=project.visible_paths(),
                 )
             )
         registry.save(self.directories.registry)

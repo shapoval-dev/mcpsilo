@@ -14,6 +14,7 @@ class RegistryProject(BaseModel):
     address: str
     token: str
     running: bool
+    visible: list[str] = []
 
 
 class Registry(BaseModel):

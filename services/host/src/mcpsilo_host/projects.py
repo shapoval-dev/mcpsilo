@@ -53,6 +53,10 @@ class Project:
     mounts: tuple[ReadOnlyMount, ...] = field(default=())
     enabled: bool = True
 
+    def visible_paths(self) -> list[str]:
+        workspace = [str(WORKSPACE / item) for item in self.include] or [str(WORKSPACE)]
+        return [*workspace, *(str(mount.target) for mount in self.mounts)]
+
     @property
     def name(self) -> str:
         folder = re.sub(r"[^a-z0-9_.-]+", "-", self.path.name.lower()).strip("-.") or "project"
