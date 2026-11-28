@@ -85,8 +85,8 @@ The host CLI creates and reconciles project containers. A shared edge container 
 
 | MCP tool | Purpose |
 |---|---|
-| `list_projects` | Return project names, host paths, images, running state and visible sandbox paths. |
-| `run_command(project, command, cwd, timeout_seconds)` | Run a shell command in a running project's sandbox and return its result. |
+| `list_projects(key)` | Return the project this key opens: name, host path, image, running state and visible sandbox paths. |
+| `run_command(project, key, command, cwd, timeout_seconds)` | Run a shell command in a running project's sandbox and return its result. |
 
 Commands run as root **inside the sandbox**, not as host root. The default working directory is `/workspace`.
 
@@ -111,7 +111,7 @@ MCP Silo is designed to limit the scope of an agent's shell access. It is not a 
 
 - By default, the mounted project is writable. An agent can modify or delete visible project files.
 - Excluded paths are masked in the sandbox; extra host mounts are read-only but their contents are visible.
-- All authenticated MCP clients can access the registered running projects. Client tokens are not per-project permissions.
+- Each project has its own access key (shown by `mcpsilo ls`). Give an agent only the key of the project it may use: tool calls without the matching key are refused. A client token still gates the endpoint itself, and the key is not a defence against a client that has the token and learns the key.
 - The network proxy permits public HTTP/HTTPS destinations, so visible data can still be sent over the internet.
 - Use narrow mounts, protect credentials and keep backups. Do not expose the MCP endpoint publicly without authentication.
 

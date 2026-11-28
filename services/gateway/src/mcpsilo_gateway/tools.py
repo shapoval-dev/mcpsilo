@@ -18,19 +18,29 @@ class ProjectSummary(BaseModel):
 
 
 INSTRUCTIONS = """\
-mcpsilo gives you one isolated Linux sandbox per project. Call list_projects first and pass the exact project name \
-to run_command. The project code is in /workspace; commands run as root, home is /root.
+mcpsilo gives you an isolated Linux sandbox for each project you were given a key for. The owner hands you the key \
+of a project; pass that same key in every call. Work only with that project: do not look for, list or try to open any \
+other project, and do not guess keys. Without the right key every call is refused; a refusal is final, do not retry \
+with other keys.
 
-First, before any answer or work on a project, even reading its documentation: read /root/.claude/CLAUDE.md \
-and every other CLAUDE.md among the project's visible paths or at /workspace/CLAUDE.md, whichever exist. They say \
-how to work with projects; do nothing else in the project until they are read.
+First, before any answer or work on a project, even reading its documentation: call list_projects with the key, \
+then read /root/.claude/CLAUDE.md and every other CLAUDE.md among the project's visible paths or at \
+/workspace/CLAUDE.md, whichever exist. They say how to work with projects; do nothing else in the project until they \
+are read. The project code is in /workspace; commands run as root, home is /root.
 
-list_projects gives each project's visible paths: the parts of the project under /workspace and read-only host \
+list_projects gives the project's visible paths: the parts of the project under /workspace and read-only host \
 folders mounted elsewhere. Then list each visible path two levels deep so you know what you can use. If \
 /root/.claude/rules exists, read every file in it and follow those rules; they come before everything else. Then use \
 /root/.claude/skills: open a skill when its description matches the task, and run its scripts from \
 /root/.claude/tools. These folders are read-only. Keys and local settings are not mounted, so a skill or tool that \
 needs them may fail; say so and carry on without it.
+
+When the owner asks you for a prompt, handoff or instructions for a future agent, write a complete, ready-to-use \
+text, not a template. It must state: the exact project name and its host folder from list_projects; the exact key \
+you were given, written out in full, with the order to pass that key in every list_projects and run_command call; \
+that the future agent works only with this project and never tries other projects or keys; the files to read first \
+(the CLAUDE.md files); and, concretely, the task the owner asked for and the state of the work. Never leave a \
+placeholder such as <key> or "insert the key yourself": the future agent has nothing but your text.
 
 The sandbox is yours to set up: install any utility, program or toolchain the work needs (apt-get, pip, npm and \
 others) without asking. Installed packages last until the sandbox is recreated; files under /workspace stay.
@@ -39,13 +49,18 @@ Network: only HTTP and HTTPS through the sandbox proxy; the host, the local netw
 reachable.
 """
 
+DENIED = "access denied: pass the key of your project"
+
 
 def build_server(registry_folder: Path) -> MCPServer:
     server = MCPServer("mcpsilo", instructions=INSTRUCTIONS)
 
     @server.tool()
-    async def list_projects() -> list[ProjectSummary]:
-        """List the projects and their visible paths; before other work, read every CLAUDE.md among them."""
+    async def list_projects(key: str) -> list[ProjectSummary]:
+        """Show the project this key opens and its visible paths; before other work, read every CLAUDE.md among them."""
+        project = Registry.load(registry_folder).find_by_key(key)
+        if project is None:
+            raise ToolError(DENIED)
         return [
             ProjectSummary(
                 name=project.name,
@@ -54,17 +69,16 @@ def build_server(registry_folder: Path) -> MCPServer:
                 running=project.running,
                 visible=project.visible,
             )
-            for project in Registry.load(registry_folder).projects
         ]
 
     @server.tool()
     async def run_command(
-        project: str, command: str, cwd: str = "/workspace", timeout_seconds: int = 300
+        project: str, key: str, command: str, cwd: str = "/workspace", timeout_seconds: int = 300
     ) -> CommandResult:
-        """Run a shell command in the named project's sandbox (folder /workspace); read its CLAUDE.md files first."""
-        entry = Registry.load(registry_folder).find(project)
-        if entry is None:
-            raise ToolError(f"unknown project {project}; call list_projects")
+        """Run a shell command in the sandbox of the project this key opens (/workspace); read its CLAUDE.md first."""
+        entry = Registry.load(registry_folder).find_by_key(key)
+        if entry is None or entry.name != project:
+            raise ToolError(DENIED)
         if not entry.running:
             raise ToolError(f"project {project} is down; the owner starts it with mcpsilo up")
         try:

@@ -43,9 +43,9 @@ The server exposes two tools:
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `list_projects` | None | Project names, folder paths, image, running state and visible paths |
-| `run_command` | `project`, `command`, optional `cwd` (default `/workspace`), optional `timeout_seconds` (default 300) | Exit code, stdout, stderr and timeout status |
+| `list_projects` | `key` | The project this key opens: name, folder path, image, running state and visible paths |
+| `run_command` | `project`, `key`, `command`, optional `cwd` (default `/workspace`), optional `timeout_seconds` (default 300) | Exit code, stdout, stderr and timeout status |
 
-On connection the server supplies instructions: call `list_projects` first, read visible project and shared `CLAUDE.md` guidance, then inspect visible paths and mounted rules or skills where present. Use the exact project name returned by the tool. A stopped project must be started by its owner with `mcpsilo up`.
+On connection the server supplies instructions: call `list_projects` with the project key first, read visible project and shared `CLAUDE.md` guidance, then inspect visible paths and mounted rules or skills where present. Use the exact project name returned by the tool and the same key in every call; a missing or wrong key is refused. A stopped project must be started by its owner with `mcpsilo up`. When the owner asks for a prompt for a future agent, the instructions require a complete text with the project name, host folder, the actual key, the rule to pass it in every call, the files to read first and the concrete task, never a placeholder for the key.
 
 All authenticated clients share the registered project set; tokens are not project-specific access controls.
