@@ -1,0 +1,65 @@
+# CLI and configuration
+
+[Back to MCP Silo](../README.md)
+
+## Requirements and installation
+
+Linux with systemd, a working systemd user session, rootless Podman, cgroups v2, and uv. The installed CLI requires Python 3.14 or newer. Run as an ordinary user.
+
+```sh
+uv tool install --python 3.14 'git+https://github.com/shapoval-dev/mcpsilo.git#subdirectory=services/host'
+mcpsilo install
+```
+
+The installer checks the machine, downloads gVisor, builds images, enables a systemd user service and reconciles configured projects. If enabling lingering is denied, an administrator must enable it for your user.
+
+## Project commands
+
+Run project-specific commands from the project root.
+
+| Command | Behavior |
+|---|---|
+| `mcpsilo up` | Register the current folder if needed and start its sandbox |
+| `mcpsilo up --image alpine` | Select Alpine instead of the default Ubuntu image |
+| `mcpsilo up --include src` | Mount only selected existing project directories |
+| `mcpsilo up --exclude .env` | Mask an existing project file or directory |
+| `mcpsilo up --mount ~/.claude/skills:/root/.claude/skills` | Expose an additional host file or directory read-only |
+| `mcpsilo down` | Stop the sandbox while retaining its configuration and installed packages |
+| `mcpsilo login` | Open a shell in the running sandbox |
+| `mcpsilo ls` | List projects, their running state, image and host path |
+| `mcpsilo reconcile` | Bring running containers into alignment with configuration |
+
+The generated project name includes a short hash of the absolute project path, so same-named folders can be distinguished. Nested or overlapping project roots are rejected.
+
+## Mount options
+
+- By default, the whole project root is mounted read-write at `/workspace`.
+- `--include` and `--exclude` are mutually exclusive and repeatable. Included paths must be existing directories. Paths must be relative, inside the project and without symbolic links in the selected path.
+- Excluded directories are covered by read-only empty tmpfs mounts; excluded files by a read-only empty file.
+- `--mount HOST_PATH:SANDBOX_PATH` is repeatable and always read-only. The target must be absolute and cannot overlap `/workspace`, `/opt/mcpsilo`, `/proc`, `/sys` or `/dev`. Source paths cannot overlap MCP Silo's own configuration and state directories.
+- The host path may be outside the project. Do not mount an entire credentials directory merely to share a few instructions; for example, `~/.claude` can contain `.credentials.json`.
+- Options not supplied on a subsequent `up` retain their existing values; supplying mount options replaces the stored mount list. Changing include/exclude selects that mode and clears the other one.
+- Changing image or mount specifications recreates the sandbox, losing its container-local installed packages. Host project files remain.
+
+Commands run as root inside the sandbox, with home at `/root`.
+
+## Client tokens
+
+```sh
+mcpsilo token add claude
+mcpsilo token ls
+mcpsilo token rotate claude
+mcpsilo token rm claude
+```
+
+Token names identify clients in the edge log. Rotation invalidates the previous token immediately; removal revokes it. Token listing prints token values, so do not share its output.
+
+## Configuration and state
+
+| Path | Purpose |
+|---|---|
+| `~/.config/mcpsilo/config.toml` | Project configuration |
+| `~/.config/mcpsilo/access.toml` | Optional Cloudflare Access trust configuration |
+| `~/.local/state/mcpsilo/` | Local state |
+
+See [connecting clients](clients.md) for OAuth and endpoint configuration.
