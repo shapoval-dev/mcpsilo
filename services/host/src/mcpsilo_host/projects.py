@@ -19,6 +19,7 @@ class Image(StrEnum):
     UBUNTU = "ubuntu"
 
 
+WRITABLE_MODE = "rw"
 WORKSPACE = PurePosixPath("/workspace")
 PROTECTED_TARGETS = (
     PurePosixPath("/opt/mcpsilo"),
@@ -33,19 +34,21 @@ class ProjectPathError(ValueError):
 
 
 @dataclass(frozen=True)
-class ReadOnlyMount:
+class HostMount:
     source: Path
     target: PurePosixPath
+    writable: bool = False
 
     @classmethod
-    def parse(cls, value: str) -> "ReadOnlyMount":
-        source, separator, target = value.partition(":")
-        if not separator or not source or not target:
-            raise ProjectPathError(f"mount must be HOST_PATH:SANDBOX_PATH, got {value}")
-        return cls(Path(source).expanduser().absolute(), PurePosixPath(target))
+    def parse(cls, value: str) -> "HostMount":
+        source, separator, rest = value.partition(":")
+        target, _, mode = rest.partition(":")
+        if not separator or not source or not target or mode not in ("", WRITABLE_MODE):
+            raise ProjectPathError(f"mount must be HOST_PATH:SANDBOX_PATH or HOST_PATH:SANDBOX_PATH:rw, got {value}")
+        return cls(Path(source).expanduser().absolute(), PurePosixPath(target), writable=mode == WRITABLE_MODE)
 
     def __str__(self) -> str:
-        return f"{self.source}:{self.target}"
+        return f"{self.source}:{self.target}:{WRITABLE_MODE}" if self.writable else f"{self.source}:{self.target}"
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,7 @@ class Project:
     image: Image = Image.UBUNTU
     include: tuple[PurePosixPath, ...] = field(default=())
     exclude: tuple[PurePosixPath, ...] = field(default=())
-    mounts: tuple[ReadOnlyMount, ...] = field(default=())
+    mounts: tuple[HostMount, ...] = field(default=())
     enabled: bool = True
     key: str = field(default_factory=new_token)
 
@@ -91,7 +94,7 @@ class Project:
     ) -> "Project":
         changed = replace(self, enabled=enabled)
         if mounts is not None:
-            changed = replace(changed, mounts=tuple(ReadOnlyMount.parse(item) for item in mounts))
+            changed = replace(changed, mounts=tuple(HostMount.parse(item) for item in mounts))
         if image is not None:
             changed = replace(changed, image=image)
         if include is not None:
@@ -139,7 +142,7 @@ class ProjectsConfig:
                 image=Image(item.get("image", Image.UBUNTU.value)),
                 include=_relative(item.get("include", [])),
                 exclude=_relative(item.get("exclude", [])),
-                mounts=tuple(ReadOnlyMount.parse(entry) for entry in item.get("mounts", [])),
+                mounts=tuple(HostMount.parse(entry) for entry in item.get("mounts", [])),
                 enabled=bool(item.get("enabled", True)),
                 key=item.get("key") or new_token(),
             )
@@ -168,7 +171,7 @@ class ProjectsConfig:
         write_private(self._file, "\n\n".join(blocks) + "\n")
 
 
-def _check_mount(mount: ReadOnlyMount, reserved: Sequence[Path]) -> None:
+def _check_mount(mount: HostMount, reserved: Sequence[Path]) -> None:
     if not mount.source.exists():
         raise ProjectPathError(f"mount source does not exist: {mount.source}")
     if mount.source.resolve() != mount.source:

@@ -24,6 +24,7 @@ Run project-specific commands from the project root.
 | `mcpsilo up --include src` | Mount only selected existing project directories |
 | `mcpsilo up --exclude .env` | Mask an existing project file or directory |
 | `mcpsilo up --mount ~/.claude/skills:/root/.claude/skills` | Expose an additional host file or directory read-only |
+| `mcpsilo up --mount ~/.claude/rules:/root/.claude/rules:rw` | Expose it writable: the agent can change or delete the host files |
 | `mcpsilo down` | Stop the sandbox while retaining its configuration and installed packages |
 | `mcpsilo login` | Open a shell in the running sandbox |
 | `mcpsilo ls` | List projects, their running state, image, host path and access key |
@@ -38,7 +39,7 @@ The generated project name includes a short hash of the absolute project path, s
 - By default, the whole project root is mounted read-write at `/workspace`.
 - `--include` and `--exclude` are mutually exclusive and repeatable. Included paths must be existing directories. Paths must be relative, inside the project and without symbolic links in the selected path.
 - Excluded directories are covered by read-only empty tmpfs mounts; excluded files by a read-only empty file.
-- `--mount HOST_PATH:SANDBOX_PATH` is repeatable and always read-only. The target must be absolute and cannot overlap `/workspace`, `/opt/mcpsilo`, `/proc`, `/sys` or `/dev`. Source paths cannot overlap MCP Silo's own configuration and state directories.
+- `--mount HOST_PATH:SANDBOX_PATH` is repeatable and read-only; add `:rw` (`HOST_PATH:SANDBOX_PATH:rw`) to make that mount writable. A writable mount lets the agent change or delete the host files, including rules and tools it is expected to follow. The target must be absolute and cannot overlap `/workspace`, `/opt/mcpsilo`, `/proc`, `/sys` or `/dev`. Source paths cannot overlap MCP Silo's own configuration and state directories.
 - The host path may be outside the project. Do not mount an entire credentials directory merely to share a few instructions; for example, `~/.claude` can contain `.credentials.json`.
 - Options not supplied on a subsequent `up` retain their existing values; supplying mount options replaces the stored mount list. Changing include/exclude selects that mode and clears the other one.
 - Changing image or mount specifications recreates the sandbox, losing its container-local installed packages. Host project files remain.

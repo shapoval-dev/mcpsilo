@@ -34,7 +34,7 @@ MCP Silo gives each project folder its own Linux sandbox and exposes them throug
 | **One MCP endpoint** | Connect once and discover registered projects through two MCP tools. |
 | **Per-project sandboxes** | A separate rootless Podman container under gVisor for each project, with Ubuntu or Alpine. |
 | **Live project files** | Changes inside mounted project paths appear on the host immediately, and vice versa. |
-| **Selective file access** | Mount only selected directories, hide specific paths, or expose additional host files and folders read-only. |
+| **Selective file access** | Mount only selected directories, hide specific paths, or expose additional host files and folders, read-only by default and writable with `:rw`. |
 | **Restricted network** | Per-project internal networks and HTTP/HTTPS proxy egress restricted to ports 80 and 443, with private destinations blocked. |
 | **Persistent environment** | Installed packages survive normal stop/start cycles. Changing the sandbox specification can recreate the container. |
 | **Client credentials** | Issue, rotate and revoke individual bearer tokens; optionally use Cloudflare Access for remote OAuth clients. |
@@ -110,7 +110,7 @@ Use either inclusion or exclusion, not both. Mount options are stored in the pro
 MCP Silo is designed to limit the scope of an agent's shell access. It is not a guarantee against every container escape, software vulnerability or data leak.
 
 - By default, the mounted project is writable. An agent can modify or delete visible project files.
-- Excluded paths are masked in the sandbox; extra host mounts are read-only but their contents are visible.
+- Excluded paths are masked in the sandbox; extra host mounts are read-only unless you add `:rw`, and their contents are visible; a writable mount lets the agent change the host files.
 - Each project has its own access key (shown by `mcpsilo ls`). Give an agent only the key of the project it may use: tool calls without the matching key are refused. A client token still gates the endpoint itself, and the key is not a defence against a client that has the token and learns the key.
 - The network proxy permits public HTTP/HTTPS destinations, so visible data can still be sent over the internet.
 - Use narrow mounts, protect credentials and keep backups. Do not expose the MCP endpoint publicly without authentication.

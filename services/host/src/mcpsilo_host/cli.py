@@ -169,8 +169,8 @@ def _parser() -> argparse.ArgumentParser:
     up.add_argument(
         "--mount",
         action="append",
-        metavar="HOST_PATH:SANDBOX_PATH",
-        help="show a host folder or file read-only at this sandbox path (repeatable; replaces the stored list)",
+        metavar="HOST_PATH:SANDBOX_PATH[:rw]",
+        help="show a host folder or file here; read-only unless it ends with :rw (repeatable; replaces the list)",
     )
     commands.add_parser("down", help="stop this folder's sandbox; it stays in the config")
     commands.add_parser("ls", help="list projects, their state, path and access key")

@@ -6,7 +6,7 @@ from mcpsilo_protocol import EXECUTOR_TOKEN_VARIABLE
 from mcpsilo_host.edge import PROXY_PORT, Edge, ProjectNetwork
 from mcpsilo_host.images import ensure_sandbox_image
 from mcpsilo_host.podman import OWNER_KEY, PROJECT_KEY, SPEC_KEY, Podman, PodmanError
-from mcpsilo_host.projects import Project
+from mcpsilo_host.projects import HostMount, Project
 
 WORKSPACE = "/workspace"
 LIMITS = ("MemoryMax=2G", "MemorySwapMax=0", "CPUQuota=200%", "TasksMax=512")
@@ -82,7 +82,7 @@ class Sandbox:
             "label=disable",
             *[part for variable in variables for part in ("--env", variable)],
             *self._mounts(),
-            *[part for mount in self.project.mounts for part in ("-v", f"{mount.source}:{mount.target}:ro")],
+            *[part for mount in self.project.mounts for part in ("-v", _volume(mount))],
         ]
 
     def _mounts(self) -> list[str]:
@@ -99,3 +99,7 @@ class Sandbox:
             else:
                 mounts += ["-v", f"{self.empty_file}:{target}:ro"]
         return mounts
+
+
+def _volume(mount: HostMount) -> str:
+    return f"{mount.source}:{mount.target}:{'rw' if mount.writable else 'ro'}"
