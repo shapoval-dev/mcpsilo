@@ -82,6 +82,7 @@ class Sandbox:
             "label=disable",
             *[part for variable in variables for part in ("--env", variable)],
             *self._mounts(),
+            *[part for mount in self.project.mounts for part in ("-v", f"{mount.source}:{mount.target}:ro")],
         ]
 
     def _mounts(self) -> list[str]:

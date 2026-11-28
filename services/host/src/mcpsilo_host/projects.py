@@ -15,8 +15,33 @@ class Image(StrEnum):
     UBUNTU = "ubuntu"
 
 
+WORKSPACE = PurePosixPath("/workspace")
+PROTECTED_TARGETS = (
+    PurePosixPath("/opt/mcpsilo"),
+    PurePosixPath("/proc"),
+    PurePosixPath("/sys"),
+    PurePosixPath("/dev"),
+)
+
+
 class ProjectPathError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class ReadOnlyMount:
+    source: Path
+    target: PurePosixPath
+
+    @classmethod
+    def parse(cls, value: str) -> "ReadOnlyMount":
+        source, separator, target = value.partition(":")
+        if not separator or not source or not target:
+            raise ProjectPathError(f"mount must be HOST_PATH:SANDBOX_PATH, got {value}")
+        return cls(Path(source).expanduser().absolute(), PurePosixPath(target))
+
+    def __str__(self) -> str:
+        return f"{self.source}:{self.target}"
 
 
 @dataclass(frozen=True)
@@ -25,6 +50,7 @@ class Project:
     image: Image = Image.UBUNTU
     include: tuple[PurePosixPath, ...] = field(default=())
     exclude: tuple[PurePosixPath, ...] = field(default=())
+    mounts: tuple[ReadOnlyMount, ...] = field(default=())
     enabled: bool = True
 
     @property
@@ -35,13 +61,28 @@ class Project:
 
     @property
     def spec(self) -> str:
-        parts = [str(self.path), self.image.value, *map(str, self.include), "|", *map(str, self.exclude)]
+        parts = [
+            str(self.path),
+            self.image.value,
+            *map(str, self.include),
+            "|",
+            *map(str, self.exclude),
+            "|",
+            *map(str, self.mounts),
+        ]
         return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
 
     def with_changes(
-        self, image: Image | None, include: Sequence[str] | None, exclude: Sequence[str] | None, enabled: bool
+        self,
+        image: Image | None,
+        include: Sequence[str] | None,
+        exclude: Sequence[str] | None,
+        mounts: Sequence[str] | None,
+        enabled: bool,
     ) -> "Project":
         changed = replace(self, enabled=enabled)
+        if mounts is not None:
+            changed = replace(changed, mounts=tuple(ReadOnlyMount.parse(item) for item in mounts))
         if image is not None:
             changed = replace(changed, image=image)
         if include is not None:
@@ -65,6 +106,8 @@ def check_project(project: Project, others: Sequence[Project], reserved: Sequenc
     for relative in project.include:
         if not (project.path / relative).is_dir():
             raise ProjectPathError(f"include path is not a folder: {relative}")
+    for mount in project.mounts:
+        _check_mount(mount, reserved)
     for other in others:
         if other.path != project.path and (_nested(other.path, project.path) or _nested(project.path, other.path)):
             raise ProjectPathError(f"projects may not be nested: {project.path} and {other.path}")
@@ -87,6 +130,7 @@ class ProjectsConfig:
                 image=Image(item.get("image", Image.UBUNTU.value)),
                 include=_relative(item.get("include", [])),
                 exclude=_relative(item.get("exclude", [])),
+                mounts=tuple(ReadOnlyMount.parse(entry) for entry in item.get("mounts", [])),
                 enabled=bool(item.get("enabled", True)),
             )
             for item in data.get("project", [])
@@ -102,6 +146,7 @@ class ProjectsConfig:
                     f"enabled = {'true' if project.enabled else 'false'}",
                     f"include = {json.dumps([str(item) for item in project.include])}",
                     f"exclude = {json.dumps([str(item) for item in project.exclude])}",
+                    f"mounts = {json.dumps([str(item) for item in project.mounts])}",
                 ]
             )
             for project in projects
@@ -110,6 +155,22 @@ class ProjectsConfig:
         temporary = self._file.with_suffix(".tmp")
         temporary.write_text("\n\n".join(blocks) + "\n")
         temporary.replace(self._file)
+
+
+def _check_mount(mount: ReadOnlyMount, reserved: Sequence[Path]) -> None:
+    if not mount.source.exists():
+        raise ProjectPathError(f"mount source does not exist: {mount.source}")
+    if mount.source.resolve() != mount.source:
+        raise ProjectPathError(f"mount source must not contain symlinks: {mount.source}")
+    for folder in reserved:
+        if _nested(folder, mount.source) or _nested(mount.source, folder):
+            raise ProjectPathError(f"mount source may not overlap mcpsilo's own folder {folder}")
+    target = mount.target
+    if not target.is_absolute() or ".." in target.parts or target == PurePosixPath("/"):
+        raise ProjectPathError(f"mount target must be an absolute path below /: {target}")
+    for protected in (WORKSPACE, *PROTECTED_TARGETS):
+        if target == protected or target.is_relative_to(protected) or protected.is_relative_to(target):
+            raise ProjectPathError(f"mount target may not overlap {protected}: {target}")
 
 
 def _relative(items: Sequence[str]) -> tuple[PurePosixPath, ...]:

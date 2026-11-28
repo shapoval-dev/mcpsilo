@@ -96,6 +96,7 @@ def _switch(directories: Directories, arguments: argparse.Namespace) -> None:
         Image(arguments.image) if getattr(arguments, "image", None) else None,
         getattr(arguments, "include", None) or None,
         getattr(arguments, "exclude", None) or None,
+        getattr(arguments, "mount", None) or None,
         enabled=arguments.command == "up",
     )
     if changed.enabled:
@@ -139,6 +140,12 @@ def _parser() -> argparse.ArgumentParser:
     paths = up.add_mutually_exclusive_group()
     paths.add_argument("--include", action="append", metavar="PATH", help="mount only this folder (repeatable)")
     paths.add_argument("--exclude", action="append", metavar="PATH", help="hide this path (repeatable)")
+    up.add_argument(
+        "--mount",
+        action="append",
+        metavar="HOST_PATH:SANDBOX_PATH",
+        help="show a host folder or file read-only at this sandbox path (repeatable; replaces the stored list)",
+    )
     commands.add_parser("down", help="stop this folder's sandbox; it stays in the config")
     commands.add_parser("ls", help="list projects and their state")
     commands.add_parser("login", help="shell inside this folder's sandbox")

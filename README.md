@@ -23,10 +23,13 @@ In a project folder:
 mcpsilo up                       # add this folder and start its sandbox (Ubuntu by default)
 mcpsilo up --image alpine        # change the image; the sandbox is recreated
 mcpsilo up --exclude .env        # hide paths (repeatable), or --include src to mount only some folders
+mcpsilo up --mount ~/.claude/skills:/root/.claude/skills   # show a host folder read-only at a fixed sandbox path (repeatable)
 mcpsilo down                     # stop the sandbox; installed packages are kept
 mcpsilo login                    # shell inside the sandbox
 mcpsilo ls                       # all projects and their state
 ```
+
+`--mount` is always read-only. The host path may be outside the project, but not mcpsilo's own config or state; the sandbox path must be absolute and outside `/workspace`. Commands run as root, so the sandbox home is `/root`. Mount only the folders an agent needs: `~/.claude` as a whole holds `.credentials.json`.
 
 Connect any MCP client to `http://127.0.0.1:8100/mcp` with the header `Authorization: Bearer <token>`. Each client gets its own token, so you can tell clients apart in the edge log and cut one off without touching the others:
 
@@ -47,6 +50,6 @@ audience = "<application AUD tag>"
 
 Run `mcpsilo reconcile` after changing it. Requests that come through Access are logged as `access:<email>`.
 
-The tools are `list_projects` and `run_command(project, command, cwd, timeout_seconds)`. Publishing the port beyond this machine (tunnel, VPN) is up to you.
+On connect the server sends instructions: call `list_projects` first, and if the sandbox has `/root/.claude/rules`, read them before work, then use `/root/.claude/skills` and `/root/.claude/tools`. The tools are `list_projects` and `run_command(project, command, cwd, timeout_seconds)`. Publishing the port beyond this machine (tunnel, VPN) is up to you.
 
 Configuration lives in `~/.config/mcpsilo/config.toml`, state in `~/.local/state/mcpsilo/`.
