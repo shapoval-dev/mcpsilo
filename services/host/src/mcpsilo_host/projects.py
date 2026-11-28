@@ -7,6 +7,10 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
+from mcpsilo_protocol.files import write_private
+
+from mcpsilo_host.state import new_token
+
 CONFIG_FILE = "config.toml"
 
 
@@ -52,6 +56,7 @@ class Project:
     exclude: tuple[PurePosixPath, ...] = field(default=())
     mounts: tuple[ReadOnlyMount, ...] = field(default=())
     enabled: bool = True
+    key: str = field(default_factory=new_token)
 
     def visible_paths(self) -> list[str]:
         workspace = [str(WORKSPACE / item) for item in self.include] or [str(WORKSPACE)]
@@ -127,8 +132,8 @@ class ProjectsConfig:
     def load(self) -> list[Project]:
         if not self._file.exists():
             return []
-        data = tomllib.loads(self._file.read_text())
-        return [
+        items = tomllib.loads(self._file.read_text()).get("project", [])
+        projects = [
             Project(
                 path=Path(item["path"]),
                 image=Image(item.get("image", Image.UBUNTU.value)),
@@ -136,9 +141,13 @@ class ProjectsConfig:
                 exclude=_relative(item.get("exclude", [])),
                 mounts=tuple(ReadOnlyMount.parse(entry) for entry in item.get("mounts", [])),
                 enabled=bool(item.get("enabled", True)),
+                key=item.get("key") or new_token(),
             )
-            for item in data.get("project", [])
+            for item in items
         ]
+        if any(not item.get("key") for item in items):
+            self.save(projects)
+        return projects
 
     def save(self, projects: Sequence[Project]) -> None:
         blocks = [
@@ -148,6 +157,7 @@ class ProjectsConfig:
                     f"path = {json.dumps(str(project.path))}",
                     f"image = {json.dumps(project.image.value)}",
                     f"enabled = {'true' if project.enabled else 'false'}",
+                    f"key = {json.dumps(project.key)}",
                     f"include = {json.dumps([str(item) for item in project.include])}",
                     f"exclude = {json.dumps([str(item) for item in project.exclude])}",
                     f"mounts = {json.dumps([str(item) for item in project.mounts])}",
@@ -155,10 +165,7 @@ class ProjectsConfig:
             )
             for project in projects
         ]
-        self._file.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self._file.with_suffix(".tmp")
-        temporary.write_text("\n\n".join(blocks) + "\n")
-        temporary.replace(self._file)
+        write_private(self._file, "\n\n".join(blocks) + "\n")
 
 
 def _check_mount(mount: ReadOnlyMount, reserved: Sequence[Path]) -> None:

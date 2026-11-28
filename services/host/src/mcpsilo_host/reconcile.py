@@ -58,6 +58,7 @@ class Lifecycle:
                     image=project.image.value,
                     address=address,
                     token=token,
+                    key=project.key,
                     running=running and project.enabled,
                     visible=project.visible_paths(),
                 )
