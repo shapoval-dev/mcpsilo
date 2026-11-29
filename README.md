@@ -85,8 +85,8 @@ The host CLI creates and reconciles project containers. A shared edge container 
 
 | MCP tool | Purpose |
 |---|---|
-| `list_projects(key)` | Return the project this key opens: name, host path, image, running state and visible sandbox paths. |
-| `run_command(project, key, command, cwd, timeout_seconds)` | Run a shell command in a running project's sandbox and return its result. |
+| `list_projects(access_key)` | Return the project this access key opens: name, host path, image, running state and visible sandbox paths. |
+| `run_command(project, access_key, command, cwd, timeout_seconds)` | Run a shell command in a running project's sandbox and return its result. |
 
 Commands run as root **inside the sandbox**, not as host root. The default working directory is `/workspace`.
 
