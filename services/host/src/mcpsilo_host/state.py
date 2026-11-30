@@ -31,6 +31,10 @@ class Directories:
     def registry(self) -> Path:
         return self.state / "registry"
 
+    @property
+    def calls(self) -> Path:
+        return self.state / "calls"
+
     def empty_file(self) -> Path:
         path = self.state / "empty"
         if not path.exists():

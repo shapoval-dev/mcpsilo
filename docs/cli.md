@@ -31,6 +31,7 @@ Run project-specific commands from the project root.
 | `mcpsilo prompt [NAME]` | Print a ready text for an agent: `@mcpsilo`, project name, folder, access key, the rule to pass the key in every call, and an empty `Task:` line to fill in. Without `NAME` it uses the project of the current folder; with `NAME` it works from anywhere |
 | `mcpsilo completion [--shell bash\|zsh\|fish]` | Print shell code for Tab completion of commands and project names; `mcpsilo install` already enables it for bash through `~/.local/share/bash-completion/completions/mcpsilo` (new shells pick it up); for zsh or fish add `eval "$(mcpsilo completion --shell zsh)"` to the shell's startup file |
 | `mcpsilo reconcile` | Bring running containers into alignment with configuration |
+| `mcpsilo log on\|off\|status` | Turn the log of MCP tool calls on or off, or show its state and file |
 
 The generated project name includes a short hash of the absolute project path, so same-named folders can be distinguished. Nested or overlapping project roots are rejected.
 
@@ -56,6 +57,16 @@ mcpsilo token rm claude
 ```
 
 Token names identify clients in the edge log. Rotation invalidates the previous token immediately; removal revokes it. Token listing prints token values, so do not share its output.
+
+## Call log
+
+```sh
+mcpsilo log on
+mcpsilo log status
+mcpsilo log off
+```
+
+While the log is on, the gateway appends one JSON line per MCP tool call to `~/.local/state/mcpsilo/calls/calls.jsonl`: time, client, tool, arguments, the full result or the error text, and duration. The access key is shown by its first four characters only. The switch takes effect on the next call, without a restart. Results include command output, which may contain project secrets, so keep the file on this machine. The file is never rotated or removed by mcpsilo; delete it yourself when it is no longer needed.
 
 ## Configuration and state
 

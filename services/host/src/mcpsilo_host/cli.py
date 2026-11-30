@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 import argcomplete
-from mcpsilo_protocol import AccessList, AccessNameError
+from mcpsilo_protocol import CALLS_ENABLED_FILE, CALLS_LOG_FILE, AccessList, AccessNameError
 
 from mcpsilo_host.gvisor import GVisorError, ensure_runsc
 from mcpsilo_host.images import build_edge_image, build_sandbox_image
@@ -24,6 +24,8 @@ def main() -> None:
         match arguments.command:
             case "token":
                 _token(directories, arguments)
+            case "log":
+                _call_log(directories, arguments.action)
             case "prompt":
                 print(agent_prompt(_named(ProjectsConfig(directories.config).load(), arguments.project)), end="")
             case "completion":
@@ -143,6 +145,17 @@ def _project_names(**_: object) -> list[str]:
     return [project.name for project in ProjectsConfig(Directories.from_environment().config).load()]
 
 
+def _call_log(directories: Directories, action: str) -> None:
+    switch = directories.calls / CALLS_ENABLED_FILE
+    match action:
+        case "on":
+            directories.calls.mkdir(parents=True, exist_ok=True)
+            switch.touch()
+        case "off":
+            switch.unlink(missing_ok=True)
+    print(f"call log: {'on' if switch.exists() else 'off'}, file: {directories.calls / CALLS_LOG_FILE}")
+
+
 def _lifecycle(directories: Directories) -> Lifecycle:
     return Lifecycle(directories, Podman(), ensure_runsc(directories.data))
 
@@ -192,6 +205,8 @@ def _parser() -> argparse.ArgumentParser:
         actions.add_parser(action, help=text).add_argument(
             "name", help="who the token is for, for example claude or gpt"
         )
+    log = commands.add_parser("log", help="log of MCP tool calls: arguments, results and errors")
+    log.add_argument("action", choices=["on", "off", "status"])
     commands.add_parser("install", help="check the machine, fetch gVisor, build images, start at boot")
     commands.add_parser("reconcile", help="bring containers to the config")
     return parser

@@ -27,7 +27,12 @@ class Lifecycle:
         return Sandbox(project, self.podman, self.edge(), self.runsc, self.directories.empty_file())
 
     def edge(self) -> Edge:
-        return Edge(self.podman, self.directories.registry, OutsideLogin.load(self.directories.config))
+        return Edge(
+            self.podman,
+            self.directories.registry,
+            self.directories.calls,
+            OutsideLogin.load(self.directories.config),
+        )
 
     def reconcile(self) -> list[ProjectState]:
         projects = ProjectsConfig(self.directories.config).load()

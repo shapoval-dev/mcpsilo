@@ -2,10 +2,12 @@ from pathlib import Path
 
 import httpx
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcpsilo_protocol import CommandRequest, CommandResult, Registry
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 
+from mcpsilo_gateway.call_log import CLIENT_HEADER, CallLog
 from mcpsilo_gateway.executor import execute
 
 
@@ -52,38 +54,86 @@ reachable.
 DENIED = "access denied: pass the access key of your project as access_key"
 
 
-def build_server(registry_folder: Path) -> MCPServer:
+def build_server(registry_folder: Path, call_log: CallLog) -> MCPServer:
     server = MCPServer("mcpsilo", instructions=INSTRUCTIONS)
 
     @server.tool()
-    async def list_projects(access_key: str) -> list[ProjectSummary]:
+    async def list_projects(access_key: str, ctx: Context) -> list[ProjectSummary]:
         """Show the project this access key opens and its visible paths; before other work, read every CLAUDE.md."""
-        project = Registry.load(registry_folder).find_by_key(access_key)
-        if project is None:
-            raise ToolError(DENIED)
-        return [
-            ProjectSummary(
-                name=project.name,
-                folder=project.path,
-                image=project.image,
-                running=project.running,
-                visible=project.visible,
-            )
-        ]
+        started = call_log.started()
+        arguments: dict[str, JsonValue] = {"access_key": access_key}
+        try:
+            summaries = _project_summaries(registry_folder, access_key)
+        except Exception as error:
+            call_log.record(started, _client(ctx), "list_projects", arguments, error=str(error))
+            raise
+        call_log.record(
+            started,
+            _client(ctx),
+            "list_projects",
+            arguments,
+            result=[summary.model_dump(mode="json") for summary in summaries],
+        )
+        return summaries
 
     @server.tool()
     async def run_command(
-        project: str, access_key: str, command: str, cwd: str = "/workspace", timeout_seconds: int = 300
+        project: str,
+        access_key: str,
+        command: str,
+        ctx: Context,
+        cwd: str = "/workspace",
+        timeout_seconds: int = 300,
     ) -> CommandResult:
         """Run a shell command in the sandbox of the project this access key opens; read CLAUDE.md first."""
-        entry = Registry.load(registry_folder).find_by_key(access_key)
-        if entry is None or entry.name != project:
-            raise ToolError(DENIED)
-        if not entry.running:
-            raise ToolError(f"project {project} is down; the owner starts it with mcpsilo up")
+        started = call_log.started()
+        arguments: dict[str, JsonValue] = {
+            "project": project,
+            "access_key": access_key,
+            "command": command,
+            "cwd": cwd,
+            "timeout_seconds": timeout_seconds,
+        }
         try:
-            return await execute(entry, CommandRequest(command=command, cwd=cwd, timeout_seconds=timeout_seconds))
-        except httpx.HTTPError as error:
-            raise ToolError(f"sandbox of {project} did not answer: {error}") from error
+            result = await _run(registry_folder, project, access_key, command, cwd, timeout_seconds)
+        except Exception as error:
+            call_log.record(started, _client(ctx), "run_command", arguments, error=str(error))
+            raise
+        call_log.record(started, _client(ctx), "run_command", arguments, result=result.model_dump(mode="json"))
+        return result
 
     return server
+
+
+def _client(ctx: Context) -> str:
+    headers = ctx.headers
+    return headers.get(CLIENT_HEADER, "unknown") if headers is not None else "unknown"
+
+
+def _project_summaries(registry_folder: Path, access_key: str) -> list[ProjectSummary]:
+    project = Registry.load(registry_folder).find_by_key(access_key)
+    if project is None:
+        raise ToolError(DENIED)
+    return [
+        ProjectSummary(
+            name=project.name,
+            folder=project.path,
+            image=project.image,
+            running=project.running,
+            visible=project.visible,
+        )
+    ]
+
+
+async def _run(
+    registry_folder: Path, project: str, access_key: str, command: str, cwd: str, timeout_seconds: int
+) -> CommandResult:
+    entry = Registry.load(registry_folder).find_by_key(access_key)
+    if entry is None or entry.name != project:
+        raise ToolError(DENIED)
+    if not entry.running:
+        raise ToolError(f"project {project} is down; the owner starts it with mcpsilo up")
+    try:
+        return await execute(entry, CommandRequest(command=command, cwd=cwd, timeout_seconds=timeout_seconds))
+    except httpx.HTTPError as error:
+        raise ToolError(f"sandbox of {project} did not answer: {error}") from error

@@ -5,6 +5,7 @@ from pathlib import Path
 from mcpsilo_protocol import AccessList
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from mcpsilo_gateway.call_log import CLIENT_HEADER
 from mcpsilo_gateway.outside_login import ASSERTION_HEADER, CloudflareAccess
 
 logger = logging.getLogger("mcpsilo.access")
@@ -28,6 +29,7 @@ class BearerGuard:
                 await send({"type": "http.response.body", "body": b"unauthorized"})
                 return
             logger.info("request from %s", owner)
+            scope = {**scope, "headers": _with_client(scope["headers"], owner)}
         await self._app(scope, receive, send)
 
     async def _owner(self, headers: dict[bytes, bytes]) -> str | None:
@@ -40,3 +42,8 @@ class BearerGuard:
         if assertion is not None and self._outside_login is not None:
             return await asyncio.to_thread(self._outside_login.identity, assertion.decode(errors="replace"))
         return None
+
+
+def _with_client(headers: list[tuple[bytes, bytes]], owner: str) -> list[tuple[bytes, bytes]]:
+    name = CLIENT_HEADER.encode()
+    return [(key, value) for key, value in headers if key.lower() != name] + [(name, owner.encode())]
