@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "mcpsilo Browser",
+  "version": "0.1.0",
+  "description": "User-controlled browser tools for mcpsilo projects.",
+  "minimum_chrome_version": "120",
+  "icons": {
+    "16": "icons/on-16.png",
+    "32": "icons/on-32.png",
+    "48": "icons/on-48.png",
+    "128": "icons/on-128.png"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "scripting",
+    "debugger",
+    "storage",
+    "alarms",
+    "tabGroups",
+    "declarativeNetRequest"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "mcpsilo Browser",
+    "default_icon": {
+      "16": "icons/off-16.png",
+      "32": "icons/off-32.png",
+      "48": "icons/off-48.png",
+      "128": "icons/off-128.png"
+    }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5I2gZK4JXNSfMbHDycZ/a1dYvLzIJPQsI/3fz/SzM6rC84Pzv12EGdxr685uKafJ4QfnmR5kxtxBvAbC3gLMu8A64kQt+Jne34sqkT+7gkOQldTTh52smlDs515UD9J7KLidbZB4my8AaKz9f0BcAwDHumwXi4XW9uHkLlNLh4LhOFTe697c1VJPL6cNRBAzsJrf139qkOi8+M/wU3cccrTpNVONWFCoE9iozCwi7/j28vPMb44rcU5K5bKoGwMi3xnwhGj+u2nF/Q45B0bDvCUDHXf2d190N9sqRlu7uGV3ske6Dj6f74cvgq/RenFbAUqVQYVGwqYmnYVrABbw3QIDAQAB",
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ]
+}

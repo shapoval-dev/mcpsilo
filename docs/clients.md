@@ -39,13 +39,19 @@ Requests authenticated via Access are logged as `access:<email>`. Setting up the
 
 ## MCP tools
 
-The server exposes two tools:
+The server exposes these tools:
 
 | Tool | Arguments | Result |
 |---|---|---|
 | `list_projects` | `access_key` | The project this access key opens: name, folder path, image, running state and visible paths |
+| `read_file` | `project`, `access_key`, `path` (relative paths start at `/workspace`) | The full path and the file text |
+| `write_file` | `project`, `access_key`, `path`, `text` | The full path and the number of characters written; missing folders are created |
+| `edit_file` | `project`, `access_key`, `path`, `old_text`, `new_text` | Replaces `old_text`, which must occur exactly once; the full path and the new length |
 | `run_command` | `project`, `access_key`, `command`, optional `cwd` (default `/workspace`), optional `timeout_seconds` (default 300) | Exit code, stdout, stderr and timeout status |
+| `chrome_list_tools`, `chrome_call_tool` | `project`, `access_key`, and for a call `tool` and `arguments` | Browser tools in the project's own Chrome tabs; see [mcpsilo Browser: usage](browser-agent/usage.md) |
+
+Every tool carries MCP annotations: `list_projects`, `read_file` and `chrome_list_tools` are read-only; `edit_file` changes files only inside the sandbox, and `write_file` may replace a whole file; `run_command` and `chrome_call_tool` may reach the network.
 
 On connection the server supplies instructions: call `list_projects` with the project access key (`access_key`) first, read visible project and shared `CLAUDE.md` guidance, then inspect visible paths and mounted rules or skills where present. Use the exact project name returned by the tool and the same key in every call; a missing or wrong key is refused. A stopped project must be started by its owner with `mcpsilo up`. When the owner asks for a prompt for a future agent, the instructions require a complete text with the project name, host folder, the actual key, the rule to pass it in every call, the files to read first and the concrete task, never a placeholder for the key.
 
-All authenticated clients share the registered project set; tokens are not project-specific access controls.
+A client token only lets the client reach the gateway: it is not project-specific and opens no project by itself. A project opens with its own access key in each call, and `list_projects` shows only the project of the key given. There is no per-client project ACL beyond the key, so treat the key as a secret and hand it only to the recipient the owner named.

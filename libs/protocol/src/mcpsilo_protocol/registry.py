@@ -17,6 +17,7 @@ class RegistryProject(BaseModel):
     running: bool
     key: str = ""
     visible: list[str] = []
+    browser_origins: list[str] = []
 
 
 class Registry(BaseModel):
@@ -32,6 +33,11 @@ class Registry(BaseModel):
 
     def find(self, name: str) -> RegistryProject | None:
         return next((project for project in self.projects if project.name == name), None)
+
+    def authorize(self, name: str, key: str) -> RegistryProject | None:
+        """The project named `name` if `key` is its access key."""
+        entry = self.find_by_key(key)
+        return entry if entry is not None and entry.name == name else None
 
     def find_by_key(self, key: str) -> RegistryProject | None:
         matches = [project for project in self.projects if project.key and hmac.compare_digest(project.key, key)]

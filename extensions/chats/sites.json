@@ -1,0 +1,5 @@
+{
+  "chatgpt":  {"title": "ChatGPT",  "url": "https://chatgpt.com/"},
+  "claude":   {"title": "Claude",   "url": "https://claude.ai/new"},
+  "deepseek": {"title": "DeepSeek", "url": "https://chat.deepseek.com/"}
+}

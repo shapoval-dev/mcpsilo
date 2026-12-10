@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
+from mcpsilo_protocol.browser_policy import browser_origins
 from mcpsilo_protocol.files import write_private
 
 from mcpsilo_host.state import new_token
@@ -60,6 +61,7 @@ class Project:
     mounts: tuple[HostMount, ...] = field(default=())
     enabled: bool = True
     key: str = field(default_factory=new_token)
+    browser_origins: tuple[str, ...] = ()
 
     def visible_paths(self) -> list[str]:
         workspace = [str(WORKSPACE / item) for item in self.include] or [str(WORKSPACE)]
@@ -91,8 +93,11 @@ class Project:
         exclude: Sequence[str] | None,
         mounts: Sequence[str] | None,
         enabled: bool,
+        origins: Sequence[str] | None = None,
     ) -> "Project":
         changed = replace(self, enabled=enabled)
+        if origins is not None:
+            changed = replace(changed, browser_origins=browser_origins(tuple(origins)))
         if mounts is not None:
             changed = replace(changed, mounts=tuple(HostMount.parse(item) for item in mounts))
         if image is not None:
@@ -145,6 +150,7 @@ class ProjectsConfig:
                 mounts=tuple(HostMount.parse(entry) for entry in item.get("mounts", [])),
                 enabled=bool(item.get("enabled", True)),
                 key=item.get("key") or new_token(),
+                browser_origins=browser_origins(tuple(item.get("browser_origins", []))),
             )
             for item in items
         ]
@@ -164,6 +170,7 @@ class ProjectsConfig:
                     f"include = {json.dumps([str(item) for item in project.include])}",
                     f"exclude = {json.dumps([str(item) for item in project.exclude])}",
                     f"mounts = {json.dumps([str(item) for item in project.mounts])}",
+                    f"browser_origins = {json.dumps(list(project.browser_origins))}",
                 ]
             )
             for project in projects

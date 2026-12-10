@@ -1,0 +1,264 @@
+{
+  "version": 1,
+  "operations": {
+    "probe": {
+      "summary": "page reconnaissance: what the service file sees right now",
+      "args": {
+        "ref": "ref?",
+        "pick": "str?"
+      },
+      "returns": [
+        "report"
+      ],
+      "repeatable": true
+    },
+    "inspect": {
+      "summary": "step-by-step reconnaissance: click, wait, show nodes - the steps come as data",
+      "args": {
+        "ref": "ref?",
+        "steps": "list",
+        "navigate": "str?"
+      },
+      "returns": [
+        "trace"
+      ],
+      "repeatable": true
+    },
+    "project.find": {
+      "summary": "find a project by name",
+      "args": {
+        "ref": "ref?",
+        "name": "str"
+      },
+      "returns": [
+        "ref",
+        "twins"
+      ],
+      "repeatable": true
+    },
+    "project.create": {
+      "summary": "create a project with this name",
+      "args": {
+        "ref": "ref?",
+        "name": "str"
+      },
+      "returns": [
+        "ref"
+      ],
+      "repeatable": false
+    },
+    "project.delete": {
+      "summary": "delete a project",
+      "args": {
+        "ref": "ref"
+      },
+      "returns": [],
+      "repeatable": false
+    },
+    "chat.open": {
+      "summary": "open a clean chat, inside the project if there is one",
+      "args": {
+        "ref": "ref?",
+        "project": "ref?"
+      },
+      "returns": [
+        "session"
+      ],
+      "repeatable": true
+    },
+    "chat.mode": {
+      "summary": "switch the conversation mode (chat or work)",
+      "args": {
+        "ref": "ref",
+        "mode": "str",
+        "project": "ref?"
+      },
+      "returns": [
+        "mode"
+      ],
+      "repeatable": true
+    },
+    "chat.model": {
+      "summary": "choose a model in the open chat; auto - the latest main model of the regular chat",
+      "args": {
+        "ref": "ref",
+        "model": "str",
+        "never": "list?",
+        "skip": "list?",
+        "project": "ref?"
+      },
+      "returns": [
+        "model",
+        "rule",
+        "offered"
+      ],
+      "repeatable": true
+    },
+    "chat.effort": {
+      "summary": "choose the effort level in the open chat",
+      "args": {
+        "ref": "ref",
+        "effort": "str",
+        "never": "list?",
+        "project": "ref?"
+      },
+      "returns": [
+        "effort"
+      ],
+      "repeatable": true
+    },
+    "chat.send": {
+      "summary": "send text to the chat and confirm that the message appeared in the feed; research - as deep research; does not wait for the answer",
+      "args": {
+        "ref": "ref",
+        "text": "str",
+        "research": "bool?",
+        "project": "ref?",
+        "attachments": "int?"
+      },
+      "returns": [
+        "url",
+        "raw_url",
+        "delivery"
+      ],
+      "repeatable": false
+    },
+    "chat.clear": {
+      "summary": "clear the input field entirely: remove all attachments and all text; refuses if anything is left",
+      "args": {
+        "ref": "ref",
+        "project": "ref?"
+      },
+      "returns": [
+        "cleared"
+      ],
+      "repeatable": true
+    },
+    "chat.attach": {
+      "summary": "attach a local file to the open chat (through the browser debugging protocol)",
+      "args": {
+        "ref": "ref",
+        "path": "str",
+        "project": "ref?"
+      },
+      "returns": [
+        "attached"
+      ],
+      "repeatable": false
+    },
+    "chat.check": {
+      "summary": "one look at the chat: one page load, error and limit banners, the stop button and at most one conversation request; waits for nothing and repeats nothing; with download - if the turn is finished, the answer files are collected in the same tab from the same conversation",
+      "args": {
+        "ref": "ref",
+        "download": "bool?",
+        "name": "str?",
+        "last": "int?"
+      },
+      "returns": [
+        "files",
+        "files_error",
+        "url",
+        "feed",
+        "busy",
+        "notice",
+        "limit",
+        "alerts",
+        "screen",
+        "history",
+        "http",
+        "page"
+      ],
+      "repeatable": true
+    },
+    "chat.stop": {
+      "summary": "stop the answer being written in the chat now (stop button); stopped=false - nothing was being written",
+      "args": {
+        "ref": "ref"
+      },
+      "returns": [
+        "stopped"
+      ],
+      "repeatable": true
+    },
+    "chat.history": {
+      "summary": "export the whole chat conversation in one piece; raw - the service answer as it is, for analysis",
+      "args": {
+        "ref": "ref",
+        "raw": "bool?"
+      },
+      "returns": [
+        "title",
+        "messages",
+        "count",
+        "url"
+      ],
+      "repeatable": true
+    },
+    "chat.delete": {
+      "summary": "delete a chat",
+      "args": {
+        "ref": "ref"
+      },
+      "returns": [],
+      "repeatable": false
+    },
+    "system.reload": {
+      "summary": "reload the extension so that it picks up edits in its files",
+      "args": {},
+      "returns": [],
+      "repeatable": false
+    },
+    "system.close": {
+      "summary": "close its own tabs and its own working window, leaving others alone; with force - all its tabs of all runs, including those busy with a hung operation",
+      "args": {
+        "force": "bool?"
+      },
+      "returns": [],
+      "repeatable": true
+    },
+    "chat.files": {
+      "summary": "collect the files that the model gave in the answers as a sandbox:/mnt/data/... link, with their content",
+      "args": {
+        "ref": "ref",
+        "name": "str?",
+        "last": "int?"
+      },
+      "returns": [
+        "files",
+        "count"
+      ],
+      "repeatable": true
+    },
+    "chat.images": {
+      "summary": "collect the pictures of the answer from the service conversation and return them with their content; does not wait",
+      "args": {
+        "ref": "ref",
+        "last": "int?",
+        "known": "str?",
+        "list_only": "int?"
+      },
+      "returns": [
+        "images",
+        "ids",
+        "count"
+      ],
+      "repeatable": true
+    }
+  },
+  "statuses": {
+    "queued": "in the queue, the extension has not taken it yet",
+    "handed": "the extension took it, but did not confirm the start",
+    "running": "running",
+    "done": "done",
+    "failed": "did not work",
+    "unsupported": "the service cannot do this",
+    "timeout": "did not fit in the allotted time",
+    "lost": "the executor disappeared",
+    "limited": "the service limit is used up - the question was not sent",
+    "unconfirmed": "the send was not confirmed in the feed - the question may have gone; check the chat with the collect command, it was not sent again",
+    "sent": "the question is in the chat feed, the answer was not awaited",
+    "writing": "the answer is still being written",
+    "error": "the page or chat shows an error - its text is in the explanation",
+    "not_delivered": "our question is not in the conversation"
+  }
+}

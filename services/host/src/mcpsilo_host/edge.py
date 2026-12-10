@@ -15,6 +15,7 @@ EGRESS_NETWORK = "mcpsilo-egress"
 HOST_PORT = 8100
 PROXY_PORT = 3128
 CALLS_VOLUME = "/calls:rw,Z"
+BRIDGE_VOLUME = "/bridge:rw,Z"
 
 
 @dataclass(frozen=True)
@@ -56,12 +57,14 @@ class Edge:
     podman: Podman
     registry: Path
     calls: Path
+    bridge: Path
     outside_login: OutsideLogin | None = None
 
     def _spec(self, image: str) -> str:
         parts = [
             self.podman.image_id(image),
             CALLS_VOLUME,
+            BRIDGE_VOLUME,
             *(self.outside_login.environment() if self.outside_login else []),
         ]
         return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
@@ -80,6 +83,7 @@ class Edge:
         if not self.podman.exists("container", CONTAINER):
             self.registry.mkdir(parents=True, exist_ok=True)
             self.calls.mkdir(parents=True, exist_ok=True)
+            self.bridge.mkdir(parents=True, exist_ok=True)
             self.podman.create(
                 CONTAINER,
                 [
@@ -91,6 +95,8 @@ class Edge:
                     f"{self.registry}:/registry:ro,Z",
                     "--volume",
                     f"{self.calls}:{CALLS_VOLUME}",
+                    "--volume",
+                    f"{self.bridge}:{BRIDGE_VOLUME}",
                     "--label",
                     f"{SPEC_KEY}={spec}",
                     *[part for variable in self._environment() for part in ("--env", variable)],

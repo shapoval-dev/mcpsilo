@@ -4,13 +4,15 @@ from pathlib import Path
 
 import argcomplete
 from mcpsilo_protocol import CALLS_ENABLED_FILE, CALLS_LOG_FILE, AccessList, AccessNameError
+from mcpsilo_protocol.browser_policy import BrowserOriginError
 
+from mcpsilo_host.browser import BrowserReloadError, reload_extension
 from mcpsilo_host.gvisor import GVisorError, ensure_runsc
 from mcpsilo_host.images import build_edge_image, build_sandbox_image
 from mcpsilo_host.podman import Podman, PodmanError
 from mcpsilo_host.projects import Image, Project, ProjectPathError, ProjectsConfig, check_project, new_project
 from mcpsilo_host.prompt import agent_prompt
-from mcpsilo_host.reconcile import Lifecycle, ProjectState
+from mcpsilo_host.reconcile import Lifecycle, ProjectState, narrow_browser
 from mcpsilo_host.service import SetupError, check_prerequisites, current_executable, enable_lingering, install_unit
 from mcpsilo_host.state import Directories
 
@@ -22,6 +24,9 @@ def main() -> None:
     directories = Directories.from_environment()
     try:
         match arguments.command:
+            case "browser-reload":
+                reload_extension(directories)
+                print("browser extension reloaded")
             case "token":
                 _token(directories, arguments)
             case "log":
@@ -51,7 +56,15 @@ def main() -> None:
             case "login":
                 project = _current(ProjectsConfig(directories.config).load())
                 sys.exit(_lifecycle(directories).sandbox(project).login())
-    except (ProjectPathError, PodmanError, GVisorError, SetupError, AccessNameError) as error:
+    except (
+        ProjectPathError,
+        PodmanError,
+        GVisorError,
+        SetupError,
+        AccessNameError,
+        BrowserReloadError,
+        BrowserOriginError,
+    ) as error:
         sys.exit(f"mcpsilo: {error}")
 
 
@@ -111,12 +124,14 @@ def _switch(directories: Directories, arguments: argparse.Namespace) -> None:
         getattr(arguments, "exclude", None) or None,
         getattr(arguments, "mount", None) or None,
         enabled=arguments.command == "up",
+        origins=[] if getattr(arguments, "no_browser", False) else getattr(arguments, "browser_origin", None),
     )
     if changed.enabled:
         check_project(changed, projects, directories.own)
     config.save(
         [changed if project.path == folder else project for project in projects] if existing else [*projects, changed]
     )
+    narrow_browser(directories, changed)
     states = _lifecycle(directories).reconcile()
     state = next(state for state in states if state.project.path == folder)
     _print_states([state])
@@ -185,6 +200,14 @@ def _parser() -> argparse.ArgumentParser:
         metavar="HOST_PATH:SANDBOX_PATH[:rw]",
         help="show a host folder or file here; read-only unless it ends with :rw (repeatable; replaces the list)",
     )
+    browser = up.add_mutually_exclusive_group()
+    browser.add_argument(
+        "--browser-origin",
+        action="append",
+        metavar="ORIGIN",
+        help="permit an exact HTTP(S) browser origin (repeatable; replaces the list)",
+    )
+    browser.add_argument("--no-browser", action="store_true", help="revoke all browser permissions for this project")
     commands.add_parser("down", help="stop this folder's sandbox; it stays in the config")
     commands.add_parser("ls", help="list projects, their state, path and access key")
     prompt = commands.add_parser("prompt", help="text to hand a project to an agent: name, folder, key, rules")
@@ -194,6 +217,7 @@ def _parser() -> argparse.ArgumentParser:
     completion = commands.add_parser("completion", help="shell code that enables Tab completion")
     completion.add_argument("--shell", choices=["bash", "zsh", "fish"], default="bash")
     commands.add_parser("login", help="shell inside this folder's sandbox")
+    commands.add_parser("browser-reload", help="reload the mcpsilo Browser extension after changing its files")
     token = commands.add_parser("token", help="MCP access tokens, one per client")
     actions = token.add_subparsers(dest="action", required=True)
     actions.add_parser("ls", help="list tokens and who they belong to")

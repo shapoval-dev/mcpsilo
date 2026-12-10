@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="410" viewBox="0 0 1000 410" role="img" aria-labelledby="title desc">
+  <title id="title">One gateway, isolated project sandboxes</title>
+  <desc id="desc">MCP clients authenticate to the shared edge. The gateway routes each call by project access key to its own executor. Each sandbox has an internal network and live mounted project files. The shared HTTP proxy allows public internet on ports 80 and 443.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2dd4bf"/></marker>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity=".035"/></pattern>
+  </defs>
+  <rect x="1" y="1" width="998" height="408" rx="20" fill="#0d1720" stroke="#27505b"/>
+  <rect x="2" y="2" width="996" height="406" rx="19" fill="url(#grid)"/>
+  <g font-family="Arial,Helvetica,sans-serif">
+    <text x="30" y="34" font-size="12" font-weight="700" letter-spacing="2" fill="#5eead4">ARCHITECTURE</text>
+    <text x="30" y="62" font-size="23" font-weight="700" fill="#f1f5f9">One gateway. Separate project environments.</text>
+    <rect x="30" y="83" width="230" height="72" rx="10" fill="#172733" stroke="#526574"/>
+    <text x="48" y="109" font-size="18" font-weight="700" fill="#f1f5f9">MCP clients</text>
+    <text x="48" y="132" font-size="13" fill="#b7bfcd">Bearer token / remote OAuth</text>
+    <path d="M260 119H310" fill="none" stroke="#2dd4bf" stroke-width="2" marker-end="url(#arrow)"/>
+    <path d="M307 74H708V171H970V364Q970 378 956 378H307Q293 378 293 364V88Q293 74 307 74Z" fill="none" stroke="#526574" stroke-dasharray="5 5"/>
+    <rect x="310" y="83" width="382" height="72" rx="10" fill="#12353b" stroke="#2dd4bf"/>
+    <text x="328" y="108" font-size="18" font-weight="700" fill="#f1f5f9">Shared edge</text>
+    <text x="328" y="133" font-size="14" fill="#b7bfcd">MCP gateway + HTTP proxy</text>
+    <path d="M692 119H732" fill="none" stroke="#2dd4bf" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="740" y="83" width="214" height="72" rx="10" fill="#172733" stroke="#526574"/>
+    <text x="756" y="109" font-size="16" font-weight="700" fill="#f1f5f9">Public internet</text>
+    <text x="756" y="132" font-size="13" fill="#b7bfcd">HTTP / HTTPS: 80 / 443</text>
+    <path d="M501 155V198H798V222" fill="none" stroke="#2dd4bf" stroke-width="2" marker-end="url(#arrow)"/>
+    <path d="M501 198H466V222" stroke="#2dd4bf" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="523" y="173" width="187" height="20" rx="5" fill="#0d1720"/>
+    <text x="532" y="187" font-size="12" fill="#5eead4">Route by project access key</text>
+    <g>
+      <rect x="310" y="224" width="312" height="121" rx="10" fill="#10232b" stroke="#2dd4bf"/>
+      <text x="328" y="250" font-size="18" font-weight="700" fill="#f1f5f9">Project A</text>
+      <text x="328" y="269" font-size="12" fill="#b7bfcd">gVisor sandbox / internal network</text>
+      <rect x="326" y="284" width="137" height="43" rx="6" fill="#192e38"/>
+      <rect x="471" y="284" width="135" height="43" rx="6" fill="#192e38"/>
+      <text x="394.5" y="301" font-size="13" font-family="monospace" fill="#5eead4" text-anchor="middle">/workspace</text>
+      <text x="394.5" y="317" font-size="11" fill="#b7bfcd" text-anchor="middle">Live files</text>
+      <text x="538.5" y="301" font-size="13" fill="#f1f5f9" text-anchor="middle">Executor</text>
+      <text x="538.5" y="317" font-size="11" fill="#b7bfcd" text-anchor="middle">Shell and tools</text>
+    </g>
+    <g transform="translate(332 0)">
+      <rect x="310" y="224" width="312" height="121" rx="10" fill="#10232b" stroke="#2dd4bf"/>
+      <text x="328" y="250" font-size="18" font-weight="700" fill="#f1f5f9">Project B</text>
+      <text x="328" y="269" font-size="12" fill="#b7bfcd">gVisor sandbox / internal network</text>
+      <rect x="326" y="284" width="137" height="43" rx="6" fill="#192e38"/>
+      <rect x="471" y="284" width="135" height="43" rx="6" fill="#192e38"/>
+      <text x="394.5" y="301" font-size="13" font-family="monospace" fill="#5eead4" text-anchor="middle">/workspace</text>
+      <text x="394.5" y="317" font-size="11" fill="#b7bfcd" text-anchor="middle">Live files</text>
+      <text x="538.5" y="301" font-size="13" fill="#f1f5f9" text-anchor="middle">Executor</text>
+      <text x="538.5" y="317" font-size="11" fill="#b7bfcd" text-anchor="middle">Shell and tools</text>
+    </g>
+    <text x="310" y="366" font-size="13" fill="#b7bfcd">Linux host / rootless Podman</text>
+    <text x="30" y="246" font-size="15" font-weight="700" fill="#f1f5f9">Live project files</text>
+    <text x="30" y="269" font-size="13" fill="#b7bfcd">Selected host paths are</text>
+    <text x="30" y="288" font-size="13" fill="#b7bfcd">mounted into each sandbox.</text>
+    <text x="30" y="318" font-size="13" fill="#b7bfcd">Installed tools stay in</text>
+    <text x="30" y="337" font-size="13" fill="#b7bfcd">the project environment.</text>
+    <text x="30" y="393" font-size="12" fill="#b7bfcd">Network egress uses the shared proxy; configured private destinations are blocked.</text>
+  </g>
+</svg>

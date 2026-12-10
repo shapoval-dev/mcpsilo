@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mcpsilo Browser testbench</title>
+<style>
+body{font:14px/1.5 system-ui,sans-serif;margin:24px;max-width:760px;color:#0f172a}
+section{border:1px solid #cbd5e1;border-radius:8px;padding:12px 16px;margin:0 0 16px}
+h2{font-size:15px;margin:0 0 8px}
+.result{color:#475569;font-family:ui-monospace,monospace;font-size:12px}
+.popup{border:1px solid #94a3b8;border-radius:6px;background:white;box-shadow:0 4px 12px #0002;padding:4px;margin-top:4px;width:220px}
+.popup [role=option],.popup [role=menuitem]{padding:4px 8px;border-radius:4px;cursor:default}
+.popup [data-highlighted]{background:#dbeafe}
+.covered{position:relative;display:inline-block}
+.cover{position:absolute;inset:0;background:#fef3c7cc}
+.drag-list{list-style:none;padding:0;margin:0;width:220px}
+.drag-list li{border:1px solid #94a3b8;border-radius:6px;padding:6px 10px;margin:0 0 6px;background:#f8fafc;user-select:none;touch-action:none}
+</style>
+</head>
+<body>
+<h1>mcpsilo Browser testbench</h1>
+<p>Each section reports what reached it in the line under it. The <code>?slow=1</code> address keeps one image loading for 30 seconds.</p>
+
+<section>
+  <h2>1. Plain controls</h2>
+  <label>Name <input id="name"></label>
+  <label><input type="checkbox" id="agree"> Agree</label>
+  <label>Native select <select id="native"><option>Alpha</option><option>Beta</option><option>Gamma</option></select></label>
+  <button id="plain" type="button">Plain button</button>
+  <p class="result" id="plain-result">nothing yet</p>
+</section>
+
+<section>
+  <h2>2. Menu that opens on pointer down</h2>
+  <button id="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false" data-state="closed">Actions</button>
+  <div id="menu" class="popup" role="menu" hidden>
+    <div role="menuitem" tabindex="-1">Copy ID</div>
+    <div role="menuitem" tabindex="-1">Delete record</div>
+  </div>
+  <p class="result" id="menu-result">closed</p>
+</section>
+
+<section>
+  <h2>3. Select that needs pointer movement (Radix-like)</h2>
+  <button id="select-trigger" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" data-state="closed">Not specified</button>
+  <div id="listbox" class="popup" role="listbox" hidden>
+    <div role="option" aria-selected="true" data-state="checked">Not specified</div>
+    <div role="option" aria-selected="false" data-state="unchecked">Fixed price</div>
+    <div role="option" aria-selected="false" data-state="unchecked">Starting at</div>
+  </div>
+  <p class="result" id="select-result">value: Not specified</p>
+  <button id="currency-trigger" type="button" role="combobox" aria-label="Price currency" aria-haspopup="listbox" aria-expanded="false">UZS</button>
+  <div id="currency-list" class="popup" role="listbox" hidden>
+    <div role="option" data-code="USD">USD - US dollar</div>
+    <div role="option" data-code="EUR">EUR - Euro</div>
+    <div role="option" data-code="UZS">UZS - Uzbek sum</div>
+  </div>
+</section>
+
+<section>
+  <h2>4. Button that accepts only trusted input</h2>
+  <button id="trusted" type="button">Trusted only</button>
+  <p class="result" id="trusted-result">nothing yet</p>
+</section>
+
+<section>
+  <h2>5. Covered button</h2>
+  <span class="covered"><button id="under" type="button">Under a cover</button><span class="cover"></span></span>
+  <p class="result" id="under-result">nothing yet</p>
+</section>
+
+<section>
+  <h2>6. Keyboard</h2>
+  <label>Press Enter here <input id="keys"></label>
+  <p class="result" id="keys-result">nothing yet</p>
+</section>
+
+<section>
+  <h2>7. In-app navigation</h2>
+  <a href="/inside/page-two" id="spa-link">Go to page two without reload</a>
+  <p class="result" id="spa-result"></p>
+</section>
+
+<section>
+  <h2>8. File upload</h2>
+  <input type="file" id="file" accept="image/*">
+  <p class="result" id="file-result">no file</p>
+</section>
+
+<section>
+  <h2>9. Drag to reorder</h2>
+  <ul class="drag-list" id="drag-list">
+    <li role="listitem" id="drag-a">Photo A</li>
+    <li role="listitem" id="drag-b">Photo B</li>
+    <li role="listitem" id="drag-c">Photo C</li>
+  </ul>
+  <p class="result" id="drag-result">order: A B C</p>
+</section>
+
+<section>
+  <h2>11. Wheel</h2>
+  <div id="long-list" role="listbox" aria-label="Long list" style="height:120px;overflow-y:auto;border:1px solid #cbd5e1">
+    <div role="option">Item 1</div>
+    <div role="option">Item 2</div>
+    <div role="option">Item 3</div>
+    <div role="option">Item 4</div>
+    <div role="option">Item 5</div>
+    <div role="option">Item 6</div>
+    <div role="option">Item 7</div>
+    <div role="option">Item 8</div>
+    <div role="option">Item 9</div>
+    <div role="option">Item 10</div>
+    <div role="option">Item 11</div>
+    <div role="option">Item 12</div>
+    <div role="option">Item 13</div>
+    <div role="option">Item 14</div>
+    <div role="option">Item 15</div>
+    <div role="option">Item 16</div>
+    <div role="option">Item 17</div>
+    <div role="option">Item 18</div>
+    <div role="option">Item 19</div>
+    <div role="option">Item 20</div>
+    <div role="option">Item 21</div>
+    <div role="option">Item 22</div>
+    <div role="option">Item 23</div>
+    <div role="option">Item 24</div>
+    <div role="option">Item 25</div>
+    <div role="option">Item 26</div>
+    <div role="option">Item 27</div>
+    <div role="option">Item 28</div>
+    <div role="option">Item 29</div>
+    <div role="option">Item 30</div>
+    <div role="option">Item 31</div>
+    <div role="option">Item 32</div>
+    <div role="option">Item 33</div>
+    <div role="option">Item 34</div>
+    <div role="option">Item 35</div>
+    <div role="option">Item 36</div>
+    <div role="option">Item 37</div>
+    <div role="option">Item 38</div>
+    <div role="option">Item 39</div>
+    <div role="option">Item 40</div>
+  </div>
+  <div id="zoom-box" role="img" aria-label="Zoomable picture" style="width:200px;height:120px;margin-top:12px;overflow:hidden;border:1px solid #cbd5e1">
+    <div id="zoom-inner" style="width:200px;height:120px;background:linear-gradient(135deg,#0b2bcc,#8fa0ef);transform-origin:center"></div>
+  </div>
+  <p class="result" id="zoom-result">zoom: 1.0</p>
+</section>
+
+<section>
+  <h2>10. Browser dialogs</h2>
+  <button type="button" id="confirm-button">Delete with confirm</button>
+  <label>Unsaved draft <input id="draft"></label>
+  <p class="result" id="dialog-result">nothing yet</p>
+</section>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const currency = document.getElementById("currency-trigger");
+  const currencies = document.getElementById("currency-list");
+  currency.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    currencies.hidden = false;
+    currency.setAttribute("aria-expanded", "true");
+  });
+  currencies.addEventListener("click", (event) => {
+    const option = event.target.closest("[role=option]");
+    if (!option) return;
+    currency.textContent = option.dataset.code;
+    currencies.hidden = true;
+    currency.setAttribute("aria-expanded", "false");
+  });
+  let zoom = 1;
+  document.getElementById("zoom-box").addEventListener("wheel", (event) => {
+    event.preventDefault();
+    zoom = Math.min(4, Math.max(0.5, zoom * (event.deltaY < 0 ? 1.2 : 1 / 1.2)));
+    document.getElementById("zoom-inner").style.transform = `scale(${zoom})`;
+    document.getElementById("zoom-result").textContent = `zoom: ${zoom.toFixed(1)}`;
+  }, {passive: false});
+  document.getElementById("confirm-button").addEventListener("click", () => {
+    document.getElementById("dialog-result").textContent = "asking";
+    const started = Date.now();
+    const answer = confirm("Delete this record?");
+    document.getElementById("dialog-result").textContent = (answer ? "confirmed" : "cancelled") + " after " + (Date.now() - started) + " ms";
+  });
+  addEventListener("beforeunload", (event) => {
+    if (document.getElementById("draft").value) event.preventDefault();
+  });
+});
+
+const $ = (id) => document.getElementById(id);
+const say = (id, text) => { $(id).textContent = text; };
+const trust = (event) => (event.isTrusted ? "trusted" : "synthetic");
+
+$("plain").addEventListener("click", (event) => say("plain-result", `clicked (${trust(event)})`));
+$("agree").addEventListener("change", () => say("plain-result", `agree: ${$("agree").checked}`));
+$("native").addEventListener("change", () => say("plain-result", `native: ${$("native").value}`));
+$("name").addEventListener("input", () => say("plain-result", `name: ${$("name").value}`));
+
+function toggle(trigger, popup, open) {
+  popup.hidden = !open;
+  trigger.setAttribute("aria-expanded", String(open));
+  trigger.dataset.state = open ? "open" : "closed";
+}
+
+$("menu-trigger").addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  toggle($("menu-trigger"), $("menu"), $("menu").hidden);
+  say("menu-result", `${$("menu").hidden ? "closed" : "open"} (${trust(event)})`);
+});
+for (const item of $("menu").querySelectorAll("[role=menuitem]")) {
+  item.addEventListener("click", (event) => {
+    toggle($("menu-trigger"), $("menu"), false);
+    say("menu-result", `chose ${item.textContent} (${trust(event)})`);
+  });
+}
+
+let openedAt = null;
+let moved = 0;
+$("select-trigger").addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  openedAt = { x: event.pageX, y: event.pageY };
+  moved = 0;
+  toggle($("select-trigger"), $("listbox"), true);
+});
+document.addEventListener("pointermove", (event) => {
+  if (openedAt) moved = Math.max(moved, Math.abs(event.pageX - openedAt.x), Math.abs(event.pageY - openedAt.y));
+});
+for (const option of $("listbox").querySelectorAll("[role=option]")) {
+  option.addEventListener("pointermove", () => {
+    for (const other of $("listbox").querySelectorAll("[role=option]")) delete other.dataset.highlighted;
+    option.dataset.highlighted = "";
+  });
+  option.addEventListener("pointerup", (event) => {
+    if (moved <= 10) { say("select-result", `ignored release without movement (${trust(event)})`); return; }
+    for (const other of $("listbox").querySelectorAll("[role=option]")) {
+      other.setAttribute("aria-selected", String(other === option));
+      other.dataset.state = other === option ? "checked" : "unchecked";
+    }
+    $("select-trigger").textContent = option.textContent;
+    toggle($("select-trigger"), $("listbox"), false);
+    openedAt = null;
+    say("select-result", `value: ${option.textContent} (${trust(event)})`);
+  });
+}
+
+$("trusted").addEventListener("click", (event) => say("trusted-result", event.isTrusted ? "accepted" : "ignored a synthetic click"));
+$("under").addEventListener("click", (event) => say("under-result", `clicked (${trust(event)})`));
+$("keys").addEventListener("keydown", (event) => say("keys-result", `keydown ${event.key} (${trust(event)})`));
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  toggle($("menu-trigger"), $("menu"), false);
+  toggle($("select-trigger"), $("listbox"), false);
+  say("menu-result", `closed by Escape (${trust(event)})`);
+});
+
+$("spa-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  history.pushState({}, "", "/inside/page-two");
+  document.title = "Testbench page two";
+  say("spa-result", "now on page two, no reload");
+});
+
+$("file").addEventListener("change", () => {
+  const file = $("file").files[0];
+  say("file-result", file ? `${file.name}, ${file.type}, ${file.size} bytes` : "no file");
+});
+
+let dragging = null;
+for (const item of $("drag-list").children) {
+  item.addEventListener("pointerdown", (event) => {
+    dragging = item;
+    item.setPointerCapture?.(event.pointerId);
+    say("drag-result", `holding ${item.textContent} (${trust(event)})`);
+  });
+}
+document.addEventListener("pointerup", (event) => {
+  if (!dragging) return;
+  const over = document.elementsFromPoint(event.clientX, event.clientY).find((node) => node.parentElement === $("drag-list") && node !== dragging);
+  if (over) $("drag-list").insertBefore(dragging, over);
+  dragging = null;
+  say("drag-result", `order: ${[...$("drag-list").children].map((node) => node.textContent.slice(-1)).join(" ")}; released at ${Math.round(event.clientX)},${Math.round(event.clientY)}`);
+});
+
+if (new URLSearchParams(location.search).has("slow")) {
+  const image = new Image();
+  image.src = "/slow.png";
+  document.body.append(image);
+}
+</script>
+</body>
+</html>

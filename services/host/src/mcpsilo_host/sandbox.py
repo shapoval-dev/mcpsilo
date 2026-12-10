@@ -9,7 +9,7 @@ from mcpsilo_host.podman import OWNER_KEY, PROJECT_KEY, SPEC_KEY, Podman, Podman
 from mcpsilo_host.projects import HostMount, Project
 
 WORKSPACE = "/workspace"
-LIMITS = ("MemoryMax=2G", "MemorySwapMax=0", "CPUQuota=200%", "TasksMax=512")
+LIMITS = ("MemoryMax=8G", "MemorySwapMax=0", "CPUQuota=400%", "TasksMax=512")
 
 
 @dataclass(frozen=True)

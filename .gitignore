@@ -2,3 +2,5 @@
 .vscode/
 __pycache__/
 secrets/
+var/
+.ruff_cache/

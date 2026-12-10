@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mcpsilo Chats</title>
+<style>
+:root{--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--surface:#ffffff;--field:#f6f8fc;--accent:#0b2bcc;--track:#cbd5e1;--ring:#8fa0ef;--radius:8px;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--text:#e2e8f0;--muted:#94a3b8;--line:#334155;--surface:#1e293b;--field:#243247;--accent:#5d77ff;--track:#475569;--ring:#0b2bcc}}
+*{box-sizing:border-box}
+html,body{width:320px;min-width:320px;max-width:320px;overflow-x:hidden}
+body{margin:0;background:var(--surface);color:var(--text);font:13px/1.45 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid var(--line)}
+header img{flex:none;width:32px;height:32px}
+header div{min-width:0}
+h1{margin:0;font-size:14px;font-weight:600}
+.status{margin:2px 0 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+main{padding:16px}
+.switch{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--radius);background:var(--field);cursor:pointer;font-weight:500}
+.switch input{appearance:none;flex:none;width:36px;height:20px;margin:0;border-radius:10px;background:var(--track);position:relative;cursor:pointer;transition:background .15s}
+.switch input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.25);transition:transform .15s}
+.switch input:checked{background:var(--accent)}
+.switch input:checked::after{transform:translateX(16px)}
+.switch input:disabled{opacity:.5;cursor:default}
+.hint{margin:8px 12px 0;color:var(--muted);font-size:12px}
+section{margin-top:16px}
+h2{margin:0 0 8px 2px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-height:320px;overflow-y:auto}
+li{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);transition:background .15s}
+li:hover{background:var(--field)}
+.task,.op{flex:1;min-width:0}
+.task b,.op b,.op a{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none}
+.op a:hover{color:var(--accent);text-decoration:underline}
+.task small,.op small{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.state{font-size:12px;color:var(--muted)}
+.state.running{color:var(--accent)}
+button{flex:none;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);font:inherit;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s}
+button:hover{border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.empty{margin:0 2px;color:var(--muted);font-size:12px}
+.credit{margin:0;padding:10px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);text-align:center}
+.credit a{color:var(--accent);text-decoration:none;border-radius:4px}
+.credit a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<header>
+  <img id="icon" src="icons/off-48.png" alt="">
+  <div>
+    <h1>mcpsilo Chats</h1>
+    <p class="status" id="status"></p>
+  </div>
+</header>
+<main>
+  <label class="switch"><input id="enabled" type="checkbox">Let agents use web chats</label>
+  <p class="hint">Agents ask ChatGPT, Claude and DeepSeek in their own tabs and bring back the answers.</p>
+  <section>
+    <h2>Agent chats</h2>
+    <ul id="ops"></ul>
+    <p class="empty" id="ops-note"></p>
+  </section>
+</main>
+<p class="credit"><a href="https://github.com/shapoval-dev/mcpsilo" target="_blank" rel="noopener">mcpsilo on GitHub</a></p>
+<script src="popup.js"></script>
+</body>
+</html>

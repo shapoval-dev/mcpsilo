@@ -1,11 +1,6 @@
-<p align="center">
-  <img src="media/brand/banner.svg" alt="MCP Silo - One MCP endpoint. Isolated projects." width="960">
-</p>
+# MCP Silo
 
-<h1 align="center">MCP Silo</h1>
-
-<p align="center"><strong>One MCP endpoint. Isolated projects.</strong></p>
-<p align="center">Give AI agents access to your projects, not your entire machine.</p>
+<p align="center"><img src="media/brand/banner.svg" width="960" alt="One MCP endpoint. Isolated projects. Give AI agents access to your projects, not your entire machine."></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Linux-systemd-0d9488?style=flat-square" alt="Linux and systemd">
@@ -15,43 +10,30 @@
   <img src="https://img.shields.io/badge/Status-early_development-64748b?style=flat-square" alt="Early development">
 </p>
 
-<p align="center">
-  <a href="#quick-start">Quick start</a> · <a href="#how-it-works">Architecture</a> · <a href="#3-connect-an-mcp-client">Connect a client</a> · <a href="#security-model">Security</a> · <a href="#documentation">Documentation</a>
-</p>
+<p align="center"><a href="#quick-start">Quick start</a> | <a href="#how-it-works">Architecture</a> | <a href="#3-connect-an-mcp-client">Connect a client</a> | <a href="#browser-extensions">Browser extensions</a> | <a href="#security-model">Security</a> | <a href="#documentation">Documentation</a></p>
+
+**MCP Silo gives AI agents a separate Linux sandbox for each project, through one Model Context Protocol (MCP) server.** Agents work with live project files at `/workspace`, using tools and packages installed in their own environment.
 
 ## Why MCP Silo?
 
-AI agents need a shell to inspect code, edit files and run development tools. Giving them a shell on your workstation can expose unrelated projects, credentials and your local network.
+A shell on your workstation can expose unrelated projects, credentials and your local network. MCP Silo lets you decide which project files and folders an agent can access instead.
 
-MCP Silo gives each project folder its own Linux sandbox and exposes them through one Model Context Protocol (MCP) server. You decide which folders are visible. The agent works with your real project files at `/workspace`, while its tools and installed packages live in a separate environment.
-
-<p align="center"><img src="media/brand/architecture.svg" width="900" alt="MCP clients connect to the gateway, which routes commands to separate gVisor project sandboxes. An HTTP proxy controls internet egress."></p>
-
-## Features
-
-| Capability | What you get |
-|---|---|
-| **One MCP endpoint** | Connect once and discover registered projects through two MCP tools. |
-| **Per-project sandboxes** | A separate rootless Podman container under gVisor for each project, with Ubuntu or Alpine. |
-| **Live project files** | Changes inside mounted project paths appear on the host immediately, and vice versa. |
-| **Selective file access** | Mount only selected directories, hide specific paths, or expose additional host files and folders, read-only by default and writable with `:rw`. |
-| **Restricted network** | Per-project internal networks and HTTP/HTTPS proxy egress restricted to ports 80 and 443, with private destinations blocked. |
-| **Persistent environment** | Installed packages survive normal stop/start cycles. Changing the sandbox specification can recreate the container. |
-| **Client credentials** | Issue, rotate and revoke individual bearer tokens; optionally use Cloudflare Access for remote OAuth clients. |
-| **Resource limits** | Each sandbox runs in a systemd scope with a 2 GiB memory limit, no swap, CPU quota of 200% and a 512-task limit. |
+| Project isolation | Live files | Controlled access |
+| --- | --- | --- |
+| Separate rootless Podman containers under gVisor, with Ubuntu or Alpine. | Edits in mounted paths appear on the host immediately, and vice versa. | One MCP endpoint, individual project keys, selective mounts and restricted network egress. |
 
 ## Quick start
 
 ### 1. Install
 
-On Linux, with a working rootless Podman setup, systemd user session, cgroups v2 and [uv](https://docs.astral.sh/uv/):
+**Requirements:** Linux, rootless Podman, a systemd user session, cgroups v2 and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv tool install --python 3.14 'git+https://github.com/shapoval-dev/mcpsilo.git#subdirectory=services/host'
 mcpsilo install
 ```
 
-The installer downloads gVisor, builds the container images and enables a systemd user service. Run it as an ordinary user, not root. Enabling lingering may require administrator approval on some systems.
+Run as an ordinary user, not root. The installer downloads gVisor, builds the container images and enables a systemd user service. Enabling lingering may require administrator approval.
 
 ### 2. Add a project
 
@@ -61,9 +43,7 @@ mcpsilo up
 mcpsilo ls
 ```
 
-The default image is Ubuntu. The project is mounted at `/workspace`. Use `mcpsilo login` for a shell in its sandbox, or `mcpsilo down` to stop it.
-
-<p align="center"><img src="media/brand/terminal.svg" width="760" alt="Illustrative terminal output: mcpsilo up and mcpsilo ls show a running project sandbox"></p>
+The default image is Ubuntu; the project is mounted at `/workspace`. Use `mcpsilo login` for a shell in the sandbox or `mcpsilo down` to stop it. The project access key is shown by `mcpsilo ls`.
 
 ### 3. Connect an MCP client
 
@@ -71,58 +51,70 @@ The default image is Ubuntu. The project is mounted at `/workspace`. Use `mcpsil
 mcpsilo token add my-agent
 ```
 
-| Client setting | Value |
-|---|---|
-| Transport | HTTP MCP |
+| Local HTTP MCP | Configuration |
+| --- | --- |
 | Endpoint | `http://127.0.0.1:8100/mcp` |
 | Header | `Authorization: Bearer <token>` |
+| Project access | Pass the project's access key in every tool call. |
 
-The local endpoint is bound to loopback. For web clients such as ChatGPT and claude.ai, a remote HTTPS endpoint and OAuth configuration are needed. See [connecting clients](docs/clients.md) for the Cloudflare Access setup.
+The local endpoint binds to loopback. For web clients such as ChatGPT and claude.ai, configure an authenticated remote HTTPS endpoint and OAuth. See [connecting clients](docs/clients.md) for Cloudflare Access and token management.
 
 ## How it works
 
-The host CLI creates and reconciles project containers. A shared edge container runs the MCP gateway and an HTTP proxy. Each project has an internal network and its own command executor. The gateway selects the requested project and forwards the command to that executor.
+<p align="center"><img src="media/brand/architecture-readme.svg" width="960" alt="MCP clients connect to a shared edge. The gateway routes calls to isolated gVisor project sandboxes; the proxy permits public HTTP and HTTPS."></p>
 
-| MCP tool | Purpose |
-|---|---|
-| `list_projects(access_key)` | Return the project this access key opens: name, host path, image, running state and visible sandbox paths. |
-| `run_command(project, access_key, command, cwd, timeout_seconds)` | Run a shell command in a running project's sandbox and return its result. |
+The host CLI creates and reconciles project containers. The shared edge runs the MCP gateway and HTTP proxy. Each project has its own internal network and command executor.
 
-Commands run as root **inside the sandbox**, not as host root. The default working directory is `/workspace`.
+- `list_projects` - discover only the project opened by the access key; every call takes that key ([arguments](docs/clients.md#mcp-tools)).
+- `read_file`, `write_file`, `edit_file` - work with visible project files.
+- `run_command` - execute shell commands as root inside the sandbox, not as host root. Default directory: `/workspace`.
+- `chrome_list_tools`, `chrome_call_tool` - use the optional mcpsilo Browser extension.
 
 ## Control what agents can see
 
-```sh
-# Hide an existing sensitive path
-mcpsilo up --exclude .env
+| Goal | Example |
+| --- | --- |
+| Hide a path | `mcpsilo up --exclude .env` |
+| Expose selected directories only | `mcpsilo up --include src --include docs` |
+| Add a read-only host folder | `mcpsilo up --mount ~/agent-rules:/root/.claude/rules` |
 
-# Or expose only selected project directories
-mcpsilo up --include src --include docs
+Use either include or exclude, not both. Extra host files and folders are read-only unless you add `:rw`. Mount settings persist in project configuration; changes may recreate the sandbox. See the [CLI reference](docs/cli.md) before changing existing mounts.
 
-# Add a host directory as a read-only sandbox mount
-mcpsilo up --mount ~/.claude/skills:/root/.claude/skills
-```
+## Browser extensions
 
-Use either inclusion or exclusion, not both. Mount options are stored in the project configuration; changing them may recreate the sandbox. See the [CLI reference](docs/cli.md) before changing an existing project's mounts.
+<p align="center"><img src="media/brand/browser-extensions.svg" width="960" alt="mcpsilo Browser interacts with pages in allowed project tabs. mcpsilo Chats asks other AI models and collects answers as files."></p>
+
+Both extensions are optional and live in `browser/`. From a checkout on the host, install and load them unpacked in `chrome://extensions`; allow a site with `mcpsilo up --browser-origin https://example.com`.
+
+| Extension | What it does | Install |
+| --- | --- | --- |
+| **mcpsilo Browser** | Click, type and read pages with real input in the agent's own tabs, on allowed origins only. | `uv run python extensions/browser/install.py` |
+| **mcpsilo Chats** | Send questions to ChatGPT, Claude or DeepSeek in your signed-in browser and collect answers as files. | `python3 extensions/chats/install.py` |
 
 ## Security model
 
-MCP Silo is designed to limit the scope of an agent's shell access. It is not a guarantee against every container escape, software vulnerability or data leak.
+MCP Silo limits the scope of shell access. It is not a guarantee against every container escape, software vulnerability or data leak.
 
-- By default, the mounted project is writable. An agent can modify or delete visible project files.
-- Excluded paths are masked in the sandbox; extra host mounts are read-only unless you add `:rw`, and their contents are visible; a writable mount lets the agent change the host files.
-- Each project has its own access key (shown by `mcpsilo ls`). Give an agent only the key of the project it may use: tool calls without the matching key are refused. A client token still gates the endpoint itself, and the key is not a defence against a client that has the token and learns the key.
-- The network proxy permits public HTTP/HTTPS destinations, so visible data can still be sent over the internet.
-- Use narrow mounts, protect credentials and keep backups. Do not expose the MCP endpoint publicly without authentication.
+| Boundary | What it means |
+| --- | --- |
+| Project files | Writable by default. Agents can modify or delete visible files. |
+| Extra host mounts | Read-only by default, but contents are visible. `:rw` allows host file changes. Excluded paths are masked. |
+| Authentication | Client tokens (or authenticated Cloudflare Access) gate the endpoint; project keys open individual projects. No per-client project ACL beyond the key. |
+| Network | Public HTTP/HTTPS on ports 80 and 443 through the proxy; private destinations are blocked. Visible data can still be sent to public services. |
 
-Read the [security and architecture guide](docs/security.md) for trust boundaries and limitations.
+Give agents only the keys and files they need. Protect credentials, keep backups and never expose the MCP endpoint without authentication. Read the [security guide](docs/security.md) for trust boundaries and limitations.
 
 ## Documentation
 
-| Guide | Contents |
-|---|---|
-| [CLI and configuration](docs/cli.md) | Commands, project lifecycle, mount rules, tokens and configuration paths |
-| [Connecting MCP clients](docs/clients.md) | Local bearer tokens, remote OAuth and MCP tools |
-| [Security and architecture](docs/security.md) | Isolation model, network, limits and what is not protected |
+Agents start at [AGENT.md](AGENT.md): it routes every agent task to the relevant documentation.
 
-MCP Silo is in early development. A license has not yet been declared in the repository.
+| Guide | Contents |
+| --- | --- |
+| [CLI and configuration](docs/cli.md) | Commands, project lifecycle, mounts, tokens and configuration paths |
+| [Connecting MCP clients](docs/clients.md) | Local bearer tokens, remote OAuth and MCP tools |
+| [Security and architecture](docs/security.md) | Isolation, network and trust boundaries |
+| [Running sandboxes](docs/assistant-guide.md) | Start, stop, connect, report and diagnose sandboxes |
+| [mcpsilo Browser](docs/browser-agent/usage.md) | Agent work in its own Chrome tabs |
+| [mcpsilo Chats](docs/browser-chats/usage.md) | Asking ChatGPT, Claude and DeepSeek: commands and outcomes |
+
+**Status:** MCP Silo is in early development. A license has not yet been declared in the repository.

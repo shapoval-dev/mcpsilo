@@ -25,12 +25,15 @@ Run project-specific commands from the project root.
 | `mcpsilo up --exclude .env` | Mask an existing project file or directory |
 | `mcpsilo up --mount ~/.claude/skills:/root/.claude/skills` | Expose an additional host file or directory read-only |
 | `mcpsilo up --mount ~/.claude/rules:/root/.claude/rules:rw` | Expose it writable: the agent can change or delete the host files |
+| `mcpsilo up --browser-origin https://example.com` | Allow the project's agent to open this exact origin in the owner's Chrome (mcpsilo Browser); repeatable; replaces the stored list |
+| `mcpsilo up --no-browser` | Remove every browser permission of this project |
 | `mcpsilo down` | Stop the sandbox while retaining its configuration and installed packages |
 | `mcpsilo login` | Open a shell in the running sandbox |
-| `mcpsilo ls` | List projects, their running state, image, host path and access key |
+| `mcpsilo ls` | List projects, their running state, image, host path and access key (a secret) |
 | `mcpsilo prompt [NAME]` | Print a ready text for an agent: `@mcpsilo`, project name, folder, access key, the rule to pass the key in every call, and an empty `Task:` line to fill in. Without `NAME` it uses the project of the current folder; with `NAME` it works from anywhere |
 | `mcpsilo completion [--shell bash\|zsh\|fish]` | Print shell code for Tab completion of commands and project names; `mcpsilo install` already enables it for bash through `~/.local/share/bash-completion/completions/mcpsilo` (new shells pick it up); for zsh or fish add `eval "$(mcpsilo completion --shell zsh)"` to the shell's startup file |
 | `mcpsilo reconcile` | Bring running containers into alignment with configuration |
+| `mcpsilo browser-reload` | Reload the mcpsilo Browser extension after its files changed |
 | `mcpsilo log on\|off\|status` | Turn the log of MCP tool calls on or off, or show its state and file |
 
 The generated project name includes a short hash of the absolute project path, so same-named folders can be distinguished. Nested or overlapping project roots are rejected.
@@ -46,6 +49,16 @@ The generated project name includes a short hash of the absolute project path, s
 - Changing image or mount specifications recreates the sandbox, losing its container-local installed packages. Host project files remain.
 
 Commands run as root inside the sandbox, with home at `/root`.
+
+## Browser origins
+
+`--browser-origin ORIGIN` and `--no-browser` set which pages the project's agent may open through mcpsilo Browser ([usage](browser-agent/usage.md)). They are mutually exclusive.
+
+- `--browser-origin` is repeatable and **replaces** the stored list: to add an origin, pass the existing ones again together with the new one. Without either option the stored list is kept.
+- `--no-browser` empties the list: the project has no browser access (its calls answer "Browser access is not configured for this project").
+- An origin is an exact HTTP or HTTPS origin, optionally followed by `/*`: no path, query, fragment or credentials. It is lowercased, a default port is dropped and duplicates are merged, so `https://Example.com:443/*` is stored as `https://example.com`. Anything else is refused with `Expected an exact HTTP(S) origin, optionally followed by /*`.
+- A narrowed list takes effect at once, and a stopped project has no browser access.
+- The stored list is `browser_origins` of the project in `config.toml`.
 
 ## Client tokens
 

@@ -4,7 +4,7 @@ PROMPT = """\
 @mcpsilo Work only with the mcpsilo project `{name}` (host folder {path}).
 
 Access key of this project: {key}
-Pass exactly this key as access_key in every call of list_projects and run_command. Without it every call is refused.
+Pass exactly this key as access_key in every tool call. Without it every call is refused.
 
 You have access to this project only. Do not look for, list or open any other project and do not try other keys.
 

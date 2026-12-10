@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public keys of the mcpsilo Browser and mcpsilo Chats extensions: they fix the extension IDs (the native messaging host allows only that ID)"
+condition = "AND"
+paths = ['''(^|/)extensions/(browser|chats)/extension/manifest\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"key": "''']

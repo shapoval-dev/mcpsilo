@@ -31,6 +31,7 @@ class Lifecycle:
             self.podman,
             self.directories.registry,
             self.directories.calls,
+            self.directories.bridge,
             OutsideLogin.load(self.directories.config),
         )
 
@@ -55,6 +56,7 @@ class Lifecycle:
             except (ProjectPathError, PodmanError) as failure:
                 error = str(failure)
             running = sandbox.is_running()
+            available = running and project.enabled
             states.append(ProjectState(project, running, error))
             registry.put(
                 RegistryProject(
@@ -64,9 +66,22 @@ class Lifecycle:
                     address=address,
                     token=token,
                     key=project.key,
-                    running=running and project.enabled,
+                    running=available,
                     visible=project.visible_paths(),
+                    browser_origins=list(project.browser_origins) if available and not error else [],
                 )
             )
         registry.save(self.directories.registry)
         return states
+
+
+def narrow_browser(directories: Directories, project: Project) -> None:
+    registry = Registry.load(directories.registry)
+    entry = registry.find(project.name)
+    if entry is None:
+        return
+    allowed = set(project.browser_origins) if project.enabled else set()
+    kept = [origin for origin in entry.browser_origins if origin in allowed]
+    if kept != entry.browser_origins:
+        registry.put(entry.model_copy(update={"browser_origins": kept}))
+        registry.save(directories.registry)

@@ -3,6 +3,8 @@ import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
+from mcpsilo_protocol.chrome import BRIDGE_FOLDER
+
 
 @dataclass(frozen=True)
 class Directories:
@@ -34,6 +36,10 @@ class Directories:
     @property
     def calls(self) -> Path:
         return self.state / "calls"
+
+    @property
+    def bridge(self) -> Path:
+        return self.state / BRIDGE_FOLDER
 
     def empty_file(self) -> Path:
         path = self.state / "empty"
