@@ -1,5 +1,6 @@
 const BROKER_DEFAULT = "http://127.0.0.1:8766";
 const PENDING_KEY = "pending_results";
+const PENDING_LIMIT = 20;
 // A hung local request would stop the poll loop for good: every call has a ceiling.
 const REQUEST_MS = 15000;
 
@@ -35,7 +36,7 @@ const transport = {
   },
 
   async next(broker, waitSeconds) {
-    const response = await fetch(`${broker}/next?wait=${waitSeconds}`, { signal: AbortSignal.timeout((waitSeconds + 10) * 1000) });
+    const response = await fetch(`${broker}/next?wait=${waitSeconds}&born_at=${BORN_AT}`, { signal: AbortSignal.timeout((waitSeconds + 10) * 1000) });
     if (!response.ok) { throw new Error(`the broker answered ${response.status}`); }
     const body = await response.json();
     return body && body.op_id ? body : null;
@@ -90,39 +91,67 @@ const transport = {
   // runId goes with a result that keeps its tab open for the command.
   async result(broker, opId, payload, runId = "") {
     const told = { op_id: opId, status: payload.status, note: payload.note };
+    let reply = null;
     try {
-      const reply = await this.post(broker, `/op/${opId}/result`, payload);
-      this.trace("result.sent", { ...told, outcome: (reply && reply.outcome) || "" });
-      await this.flush(broker);
-      return reply;
+      reply = await this.post(broker, `/op/${opId}/result`, payload);
     } catch (error) {
       this.trace("result.held", { ...told, error: String((error && error.message) || error) });
-      await this.hold(opId, payload, runId);
+      await this.hold(opId, payload, runId).catch((trouble) => {
+        this.trace("result.lost", { ...told, error: String((trouble && trouble.message) || trouble) });
+      });
       return null;
     }
+    this.trace("result.sent", { ...told, outcome: (reply && reply.outcome) || "" });
+    await this.flush(broker).catch((error) => this.trace("result.flush_failed", { error: String((error && error.message) || error) }));
+    return reply;
+  },
+
+  pendingChain: Promise.resolve(),
+
+  changePending(change) {
+    const run = this.pendingChain.then(async () => {
+      const stored = await chrome.storage.local.get({ [PENDING_KEY]: [] });
+      await chrome.storage.local.set({ [PENDING_KEY]: change(stored[PENDING_KEY]) });
+    });
+    this.pendingChain = run.catch(() => {});
+    return run;
   },
 
   async hold(opId, payload, runId = "") {
-    const stored = await chrome.storage.local.get({ [PENDING_KEY]: [] });
-    const pending = stored[PENDING_KEY];
-    pending.push({ op_id: opId, payload, run_id: runId, held_at: Date.now() });
-    await chrome.storage.local.set({ [PENDING_KEY]: pending.slice(-20) });
+    await this.changePending((pending) => {
+      const kept = [...pending, { op_id: opId, payload, run_id: runId, held_at: Date.now() }];
+      const dropped = kept.splice(0, Math.max(0, kept.length - PENDING_LIMIT));
+      if (dropped.length) {
+        this.trace("result.lost", { op_ids: dropped.map((item) => item.op_id), error: `more than ${PENDING_LIMIT} results waiting - the oldest dropped` });
+      }
+      return kept;
+    });
   },
 
-  async flush(broker) {
+  flushing: null,
+
+  flush(broker) {
+    if (!this.flushing) {
+      this.flushing = this.flushOnce(broker).finally(() => { this.flushing = null; });
+    }
+    return this.flushing;
+  },
+
+  async flushOnce(broker) {
     const stored = await chrome.storage.local.get({ [PENDING_KEY]: [] });
     const pending = stored[PENDING_KEY];
     if (!pending.length) { return; }
-    const left = [];
+    const sent = new Set();
     for (const item of pending) {
       try {
         const reply = await this.post(broker, `/op/${item.op_id}/result`, item.payload);
         this.trace("result.flushed", { op_id: item.op_id, status: item.payload.status, held_ms: Date.now() - item.held_at, outcome: (reply && reply.outcome) || "" });
         if (item.run_id && this.unclaimed(reply)) { this.released.push(item.run_id); }
+        sent.add(`${item.op_id}:${item.held_at}`);
       } catch (error) {
-        left.push(item);
+        this.trace("result.flush_failed", { op_id: item.op_id, error: String((error && error.message) || error) });
       }
     }
-    await chrome.storage.local.set({ [PENDING_KEY]: left });
+    await this.changePending((current) => current.filter((item) => !sent.has(`${item.op_id}:${item.held_at}`)));
   },
 };

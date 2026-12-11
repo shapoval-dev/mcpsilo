@@ -21,6 +21,8 @@ from steps import (
 )
 from visit import NoTab
 
+HTTP_TOO_MANY = 429
+
 
 @dataclass(frozen=True)
 class Plan:
@@ -38,17 +40,14 @@ class Pipeline:
     def collects(self) -> bool:
         return any(isinstance(step, CollectAnswer) for step in self.steps)
 
-    @property
-    def needs_existing_chat(self) -> bool:
-        return not any(isinstance(step, PrepareNewChat) for step in self.steps)
-
     def accepts(self, landing: Landing) -> Halt | None:
         if landing.kind in (READY, NEW_CHAT):
             return None
         if landing.kind == WRITING and self.steps and self.steps[0].tolerates_writing:
             return None
         if self.collects:
-            return Halt(landing.state, landing.detail, landing.retry_after, landing.retryable)
+            return Halt(landing.state, landing.detail, landing.retry_after, landing.retryable,
+                        throttled=int(landing.value.get("http") or 0) == HTTP_TOO_MANY or landing.state == "throttled")
         if landing.kind == WRITING and self._really_writing(landing):
             return Halt(landing.state, f"{landing.detail}; the answer is still being written - the new question was not sent: add --stop or collect the answer with collect")
         if landing.kind == WRITING:

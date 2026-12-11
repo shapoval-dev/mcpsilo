@@ -151,6 +151,9 @@
       "args": {
         "ref": "ref",
         "download": "bool?",
+        "history": "bool?",
+        "since": "float?",
+        "navigate": "str?",
         "name": "str?",
         "last": "int?"
       },
@@ -203,9 +206,9 @@
       "repeatable": false
     },
     "system.reload": {
-      "summary": "reload the extension so that it picks up edits in its files",
+      "summary": "reload the extension so that it picks up edits in its files; refused while other operations run",
       "args": {},
-      "returns": [],
+      "returns": ["born_at"],
       "repeatable": false
     },
     "system.close": {

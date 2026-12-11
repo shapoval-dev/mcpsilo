@@ -1,4 +1,6 @@
 import argparse
+import base64
+import hashlib
 import ipaddress
 import json
 import re
@@ -11,16 +13,18 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import config
 import contract
 import tracing
-from config import STATE_DIR, load_selector_overrides
+from config import EXTENSION_DIR, LOG_FILE, STATE_DIR, load_selector_overrides
+from contract import WAITING
 
 JOURNAL_FILE = STATE_DIR / "journal.jsonl"
 RESULTS_DIR = STATE_DIR / "results"
-LOG_FILE = STATE_DIR / "extension.log"
 WIRE_DIR = STATE_DIR / "wire"
 WIRE_SWITCH = STATE_DIR / "wire.on"
 WIRE_CEILING = 200 * 1024 * 1024
@@ -30,7 +34,6 @@ CLEANUP_LIMIT = 86400.0
 HANDOVER_LIMIT = 45.0
 IDLE_LIMIT = 180.0
 HANDOVER_TRIES = 1
-WAITING = ("queued", "handed", "running")
 NET_EVENTS = ("installed", "request", "response", "response.failed", "stream.body", "stream.end", "stream.skip",
               "socket.open", "socket.send", "lifecycle")
 NET_FIELDS = ("id", "method", "url", "status", "kind", "waited", "chars", "reason", "note", "transport", "state",
@@ -59,6 +62,9 @@ class OpRecord:
     touched_at: float = 0.0
     handovers: int = 0
     finished: bool = False
+    finished_at: float = 0.0
+    ended: str = ""
+    code: str = ""
 
     def repeatable(self) -> bool:
         known = contract.OPERATIONS.get(self.op)
@@ -89,6 +95,9 @@ class OpRecord:
 
 WAIT_GRACE = 120.0
 CANCEL_KEEP = 86400.0
+PROBLEM_WINDOW = 1800.0
+PROBLEM_LIMIT = 5
+STARTED_AT = time.time()
 
 
 @dataclass
@@ -156,6 +165,14 @@ def trace_op(ev: str, record: OpRecord, **fields: object) -> None:
     tracing.write("broker", ev, run=record.run_id, op_id=record.op_id, op=record.op, site=record.site, **fields)
 
 
+def _went_wrong(record: OpRecord) -> bool:
+    if record.status == "failed":
+        return True
+    if record.status == "lost":
+        return record.ended != "cancelled"
+    return record.status == "done" and bool(record.value.get("unsure"))
+
+
 class Exchange:
     def __init__(self) -> None:
         self.gate = threading.Condition()
@@ -163,6 +180,7 @@ class Exchange:
         self.batches: dict[str, list[str]] = {}
         self.queue: list[str] = []
         self.worker_seen_at: float = 0.0
+        self.worker_born_at: float = 0.0
 
     def submit(self, payload: dict[str, Any]) -> dict[str, Any]:
         batch_id = uuid.uuid4().hex[:12]
@@ -195,10 +213,11 @@ class Exchange:
             self.gate.notify_all()
         return {"batch_id": batch_id, "ops": created}
 
-    def take(self, wait_seconds: float) -> Optional[dict[str, Any]]:
+    def take(self, wait_seconds: float, born_at: float = 0.0) -> Optional[dict[str, Any]]:
         deadline = time.monotonic() + wait_seconds
         with self.gate:
             self.worker_seen_at = time.time()
+            self.worker_born_at = born_at or self.worker_born_at
             while True:
                 if self.queue:
                     record = self.records[self.queue.pop(0)]
@@ -212,10 +231,11 @@ class Exchange:
                 self.gate.wait(remaining)
                 self.worker_seen_at = time.time()
 
-    def seen(self) -> dict[str, Any]:
+    def seen(self, born_at: float = 0.0) -> dict[str, Any]:
         """The extension is alive but takes no new work right now (its hands are full)."""
         with self.gate:
             self.worker_seen_at = time.time()
+            self.worker_born_at = born_at or self.worker_born_at
         return {"ok": True}
 
     def cancel(self, op_id: str, note: str) -> dict[str, Any]:
@@ -224,7 +244,7 @@ class Exchange:
             record = self.records.get(op_id)
             if not record or record.finished:
                 return {"ok": False}
-            self._give_up(record, note or "the client stopped waiting", "op.cancelled")
+            self._give_up(record, note or "the client stopped waiting", "op.cancelled", "cancelled")
             self.gate.notify_all()
             return {"ok": True, "was": "queued" if record.taken_at == 0.0 else "taken"}
 
@@ -261,7 +281,10 @@ class Exchange:
             record.status = payload.get("status", "done")
             record.value = payload.get("value") or {}
             record.note = payload.get("note", "")
+            record.code = str(payload.get("code") or "")
             record.finished = True
+            record.finished_at = time.time()
+            record.ended = "reported"
             trace_op(
                 "op.finished", record, status=record.status, note=record.note, total_ms=record.since_submit_ms(),
                 value=tracing.brief(record.value),
@@ -282,9 +305,25 @@ class Exchange:
             records = list(self.records.values())[-limit:]
             return {"ops": [record.report() | {"waiting": record.status in WAITING} for record in records]}
 
+    def problems(self, window: float = PROBLEM_WINDOW, limit: int = PROBLEM_LIMIT) -> dict[str, Any]:
+        """Work that ended badly a short while ago: failed, lost without a
+        cancel, or done without a confirmation. Housekeeping ops are left out."""
+        since = time.time() - window
+        with self.gate:
+            found = [
+                record for record in self.records.values()
+                if record.finished_at >= since and not record.op.startswith("system.") and _went_wrong(record)
+            ]
+            found.sort(key=lambda record: record.finished_at, reverse=True)
+            return {"ops": [record.report() for record in found[:limit]]}
+
     def health(self) -> dict[str, Any]:
         with self.gate:
-            return {"ok": True, "worker_seen_at": self.worker_seen_at, "queued": len(self.queue)}
+            return {
+                "ok": True, "worker_seen_at": self.worker_seen_at, "worker_born_at": self.worker_born_at,
+                "queued": len(self.queue),
+                "now": time.time(), "started_at": STARTED_AT,
+            }
 
     def sweep(self, now: float) -> None:
         with self.gate:
@@ -311,11 +350,13 @@ class Exchange:
                               "the extension went silent, and this operation must not be repeated - it is visible in the service, check there")
             self.gate.notify_all()
 
-    def _give_up(self, record: OpRecord, reason: str, ev: str = "op.lost") -> None:
+    def _give_up(self, record: OpRecord, reason: str, ev: str = "op.lost", ended: str = "lost") -> None:
         trace_op(ev, record, note=reason, was=record.status, total_ms=record.since_submit_ms())
         record.status = "lost"
         record.note = reason
         record.finished = True
+        record.finished_at = time.time()
+        record.ended = ended
         if record.op_id in self.queue:
             self.queue.remove(record.op_id)
         self._journal(record)
@@ -336,7 +377,7 @@ class Exchange:
             "site": record.site,
             "op": record.op,
             "status": record.status,
-            "note": record.note,
+            "note": tracing.clean_text(record.note),
         }
         try:
             STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -376,8 +417,8 @@ WAITS = Waits()
 def write_log(payload: dict[str, Any]) -> tuple[int, Any]:
     line = "  ".join([
         datetime.now().strftime("%H:%M:%S"),
-        f"{payload.get('source', '?'):<8}",
-        str(payload.get("text", "")),
+        f"{tracing.clean_text(str(payload.get('source', '?'))):<8}",
+        tracing.clean_text(str(payload.get("text", ""))),
     ])
     tracing.write(
         "ext", "say", site=payload.get("source"), op_id=payload.get("op_id"), op=payload.get("op"),
@@ -392,12 +433,19 @@ def write_log(payload: dict[str, Any]) -> tuple[int, Any]:
     return 200, {"ok": True}
 
 
+def _error_of(body: object) -> str:
+    if isinstance(body, dict) and isinstance(body.get("error"), str):
+        return body["error"]
+    return f"[{type(body).__name__}]"
+
+
 def write_trace(payload: dict[str, Any]) -> tuple[int, Any]:
     entries: list[dict[str, object]] = []
     for event in payload.get("events") or []:
         if not isinstance(event, dict) or not event.get("ev"):
             continue
-        fields = {key: tracing.brief(value) for key, value in event.items() if key not in ("at", "src", "ev", "msg")}
+        skipped = ("at", "src", "ev", "msg")
+        fields = {key: tracing.brief(value, key) for key, value in event.items() if key not in skipped}
         entries.append({
             "at": tracing.moment(float(event.get("at") or 0) or None),
             "src": str(event.get("src") or "ext"),
@@ -429,7 +477,7 @@ def trace_page_network(payload: dict[str, Any]) -> None:
             "op_id": payload.get("op_id") or None,
             "tab": payload.get("tab_id"),
             "page": payload.get("url") if kind == "installed" else None,
-            **{key: tracing.brief(value) for key, value in fields.items()},
+            **{key: tracing.brief(value, key) for key, value in fields.items()},
         })
     tracing.append([{key: value for key, value in one.items() if value not in (None, "")} for one in entries])
 
@@ -439,6 +487,9 @@ def wire_state() -> dict[str, Any]:
         return {"on": False, "file": ""}
     name = WIRE_SWITCH.read_text(encoding="utf-8").strip()
     return {"on": True, "file": str(WIRE_DIR / name) if name else ""}
+
+
+PRIVATE_URL = re.compile(r"(^|/)(api/auth|auth|login|oauth|sessions?)(/|$)", re.IGNORECASE)
 
 
 def write_wire(payload: dict[str, Any]) -> tuple[int, Any]:
@@ -453,13 +504,15 @@ def write_wire(payload: dict[str, Any]) -> tuple[int, Any]:
         WIRE_DIR.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
             for event in payload.get("events") or []:
-                handle.write(json.dumps({
+                if PRIVATE_URL.search(urlsplit(str(event.get("url") or "")).path):
+                    continue
+                handle.write(json.dumps(tracing.redact({
                     "site": payload.get("site", ""),
                     "op_id": payload.get("op_id", ""),
                     "tab_id": payload.get("tab_id"),
                     "page": payload.get("url", ""),
                     **event,
-                }, ensure_ascii=False) + "\n")
+                }, content=True), ensure_ascii=False) + "\n")
     except OSError as error:
         return 500, {"error": str(error)}
     return 200, {"ok": True, "kept": True}
@@ -489,7 +542,7 @@ Route = tuple[str, re.Pattern[str], Callable[..., tuple[int, Any]]]
 def route_table() -> list[Route]:
     return [
         ("GET", re.compile(r"^/health$"), lambda query: (200, EXCHANGE.health())),
-        ("GET", re.compile(r"^/next$"), lambda query: (200, EXCHANGE.take(float(query.get("wait", 25))) or {})),
+        ("GET", re.compile(r"^/next$"), lambda query: (200, EXCHANGE.take(float(query.get("wait", 25)), float(query.get("born_at", 0))) or {})),
         ("GET", re.compile(r"^/log$"), read_log),
         ("GET", re.compile(r"^/selectors$"), lambda query: (200, load_selector_overrides())),
         ("POST", re.compile(r"^/log$"), write_log),
@@ -504,8 +557,9 @@ def route_table() -> list[Route]:
         ("POST", re.compile(r"^/op/(?P<op_id>\w+)/progress$"), lambda body, op_id: (200, {"ok": EXCHANGE.touch(op_id, body)})),
         ("POST", re.compile(r"^/op/(?P<op_id>\w+)/result$"), _result),
         ("POST", re.compile(r"^/op/(?P<op_id>\w+)/cancel$"), lambda body, op_id: (200, EXCHANGE.cancel(op_id, str(body.get("note") or "")))),
-        ("POST", re.compile(r"^/seen$"), lambda body: (200, EXCHANGE.seen())),
+        ("POST", re.compile(r"^/seen$"), lambda body: (200, EXCHANGE.seen(float(body.get("born_at") or 0)))),
         ("GET", re.compile(r"^/waits$"), lambda query: (200, WAITS.live())),
+        ("GET", re.compile(r"^/problems$"), lambda query: (200, EXCHANGE.problems())),
         ("POST", re.compile(r"^/wait$"), lambda body: (200, WAITS.mark(body))),
         ("POST", re.compile(r"^/wait/done$"), lambda body: (200, WAITS.done(body))),
         ("POST", re.compile(r"^/wait/cancel$"), lambda body: (200, WAITS.cancel(body))),
@@ -524,7 +578,14 @@ def _result(body: dict[str, Any], op_id: str) -> tuple[int, Any]:
     return 200, {"ok": True, "outcome": outcome}
 
 
-EXTENSION_ORIGIN = "chrome-extension://"
+def _extension_origin() -> str:
+    """The origin of this tool's own extension: its ID follows from the fixed key in the manifest."""
+    key = json.loads((EXTENSION_DIR / "manifest.json").read_text(encoding="utf-8"))["key"]
+    digest = hashlib.sha256(base64.b64decode(key, validate=True)).hexdigest()[:32]
+    return "chrome-extension://" + digest.translate(str.maketrans("0123456789abcdef", "abcdefghijklmnop"))
+
+
+EXTENSION_ORIGIN = _extension_origin()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -533,7 +594,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def caller_allowed(self) -> bool:
         origin = self.headers.get("Origin")
-        return origin is None or origin.startswith(EXTENSION_ORIGIN)
+        return origin is None or origin == EXTENSION_ORIGIN
 
     def log_message(self, *args: Any) -> None:
         pass
@@ -569,7 +630,9 @@ class Handler(BaseHTTPRequestHandler):
             except (KeyError, TypeError, ValueError) as error:
                 code, body = 400, {"error": f"the broker did not understand the request: {error}"}
             if code >= 400:
-                tracing.write("broker", "http.error", method=method, path=path, code=code, body=tracing.brief(body))
+                tracing.write(
+                    "broker", "http.error", method=method, path=path, code=code, error=tracing.brief(_error_of(body)),
+                )
             self._send(code, body)
             return
         tracing.write("broker", "http.error", method=method, path=path, code=404, body="unknown path")
@@ -581,7 +644,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         origin = self.headers.get("Origin")
-        if origin and origin.startswith(EXTENSION_ORIGIN):
+        if origin == EXTENSION_ORIGIN:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -617,6 +680,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Local intermediary between the command and the browser extension.")
     parser.add_argument("--host", default="127.0.0.1", type=loopback)
     parser.add_argument("--port", type=int, default=8766)
+    config.keep_private()
     args = parser.parse_args()
     threading.Thread(target=watchdog, daemon=True).start()
     print(f"broker listening on http://{args.host}:{args.port}", flush=True)

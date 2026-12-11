@@ -432,8 +432,9 @@
         // reconnaissance: a page without login draws a lightweight layout with its own
         // input field, and by markup it looked like "the input field did not
         // appear", or even as a usable field for an anonymous question.
-        const signedIn = builtin || typeof site.signedIn !== "function"
-          ? null : await site.signedIn().catch(() => null);
+        // Login is judged by the page itself, without a request to the service: a login
+        // button or the lightweight logged-out layout means "not logged in".
+        const signedIn = builtin ? null : (dom.pick(context.selectors.login_marker || []).length ? false : null);
         if (signedIn !== null) { emit("auth.check", { signed_in: signedIn }); }
         if (signedIn === false && opName !== "probe") {
           context.refuse("failed", `${site.title}: you are not logged in - log in in the browser (the service gives a session without login)`);

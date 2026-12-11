@@ -60,7 +60,6 @@ def open_in_project(ctx: Context) -> None:
 
 def open_in(ctx: Context, ref: dict[str, Any]) -> None:
     ctx.visit.open_new(ref, OPEN_TIMEOUT).need("session")
-    ctx.opened_fresh = True
     if ref.get("url"):
         ctx.fresh_project = ref
         store.remember_project(ctx.site, ctx.project, ref)

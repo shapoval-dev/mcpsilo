@@ -57,7 +57,7 @@ mcpsilo token add my-agent
 | Header | `Authorization: Bearer <token>` |
 | Project access | Pass the project's access key in every tool call. |
 
-The local endpoint binds to loopback. For web clients such as ChatGPT and claude.ai, configure an authenticated remote HTTPS endpoint and OAuth. See [connecting clients](docs/clients.md) for Cloudflare Access and token management.
+The local endpoint binds to loopback. For web clients such as ChatGPT and claude.ai, configure an authenticated remote HTTPS endpoint and OAuth. See [connecting clients](docs/clients.md) for Cloudflare Access and token management. Using Claude Code in auto mode to hand a project to ChatGPT? Allow the project key once, as [connecting clients](docs/clients.md#claude-code-auto-mode-handing-a-project-key-to-a-web-chat) shows, or the auto mode classifier blocks the send.
 
 ## How it works
 

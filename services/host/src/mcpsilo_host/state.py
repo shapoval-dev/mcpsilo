@@ -1,5 +1,4 @@
 import os
-import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,10 +46,6 @@ class Directories:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch(mode=0o444)
         return path
-
-
-def new_token() -> str:
-    return secrets.token_urlsafe(32)
 
 
 def _xdg(variable: str, default: Path) -> Path:

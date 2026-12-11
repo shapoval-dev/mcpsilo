@@ -61,6 +61,7 @@ chrome_list_tools and chrome_call_tool can operate only project-owned tabs on th
 a host shell.
 """
 
+TYPED_TOOLS = frozenset({"fill", "handle_dialog", "wait_for"})
 DENIED = "access denied: pass the access key of your project as access_key"
 FILE_TIMEOUT_SECONDS = 60
 READ_ONLY = types.ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -193,7 +194,8 @@ def build_server(registry_folder: Path, call_log: CallLog, chrome: ChromeBridge)
             "tool": tool,
             "arguments": arguments,
         }
-        return await call_log.logged(_client(ctx), "chrome_call_tool", logged, work, _browser_result)
+        shown = _typed_result if tool in TYPED_TOOLS else _browser_result
+        return await call_log.logged(_client(ctx), "chrome_call_tool", logged, work, shown)
 
     return server
 
@@ -220,6 +222,11 @@ def chrome_call(registry_folder: Path, chrome: ChromeBridge, project: str, acces
         return await _browser(registry_folder, chrome, request, access_key)
 
     return call
+
+
+def _typed_result(result: types.CallToolResult) -> JsonValue:
+    texts = [item.text for item in result.content if isinstance(item, types.TextContent)]
+    return {"isError": result.is_error, "content": [f"[{len(text)} chars]" for text in texts]}
 
 
 def _browser_result(result: types.CallToolResult) -> JsonValue:

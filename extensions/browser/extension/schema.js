@@ -2,6 +2,7 @@ import {KEY_NAMES} from "./input.js";
 
 export const WAIT_FOR_SECONDS = 10;
 export const UPLOAD_PART_CHARS = 600000;
+// UPLOAD_MAX_BYTES, UPLOAD_PART_CHARS and uid maxLength mirror services/gateway/src/mcpsilo_gateway/upload.py - change both.
 export const UPLOAD_MAX_BYTES = 10*1024*1024;
 
 const pageId = {type:"integer",minimum:1};

@@ -4,12 +4,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import argparse
+import time
 
 import contract
 import store
 from client import Broker, require_worker
 
 from config import SELECTORS_FILE, SITES, load_preferences, load_selector_overrides
+
+RELOAD_CONFIRM_SECONDS = 30
 
 
 def command_sites(args: argparse.Namespace) -> int:
@@ -37,10 +40,27 @@ def command_ops(args: argparse.Namespace) -> int:
 def command_reload(args: argparse.Namespace) -> int:
     broker = Broker(args.broker)
     broker.ensure_running()
+    if "worker_born_at" not in broker.health():
+        print("failed: the running broker is older than the installed tool and cannot confirm a reload - "
+              "restart it when it has no work (stop the broker.py process, any webchat.py command starts the new one), "
+              "then run reload again")
+        return 1
     require_worker(broker)
     result = broker.call(next(iter(SITES)), "system.reload", {}, timeout=60)
-    print("extension reloaded" if result.ok else f"failed: {result.status} {result.note}")
-    return 0 if result.ok else 1
+    if not result.ok:
+        print(f"failed: {result.status} {result.note}")
+        return 1
+    old = float(result.value.get("born_at") or 0)
+    deadline = time.monotonic() + RELOAD_CONFIRM_SECONDS
+    while time.monotonic() < deadline:
+        born = float(broker.health().get("worker_born_at") or 0)
+        if born and born != old:
+            print("extension reloaded")
+            return 0
+        time.sleep(1)
+    print(f"failed: the extension took the reload but no new instance reached the broker in {RELOAD_CONFIRM_SECONDS} s - "
+          "check chrome://extensions")
+    return 1
 
 
 def command_selectors(args: argparse.Namespace) -> int:

@@ -68,6 +68,28 @@
     }
   };
 
+  // The page's own load of a conversation, kept whole: the extension reads the answer from it
+  // instead of asking the service a second time (a second request ran into 429).
+  const CONVERSATION = /\/(?:backend-api\/conversations?|chat_conversations)\/([0-9a-f-]{36})(?:\?|$)/i;
+  const held = new Map();
+  const HELD_LIMIT = 4;
+  const keep = (url, response) => {
+    const found = String(url || "").match(CONVERSATION);
+    if (!found || !response.ok) { return; }
+    let copy;
+    try { copy = response.clone(); } catch (error) { return; }
+    copy.text().then((text) => {
+      held.delete(found[1]);
+      held.set(found[1], text);
+      while (held.size > HELD_LIMIT) { held.delete(held.keys().next().value); }
+    }).catch(() => {});
+  };
+  window.addEventListener("message", (event) => {
+    const ask = event.data;
+    if (event.source !== window || !ask || ask.mark !== "webchat-held-ask") { return; }
+    window.postMessage({ mark: "webchat-held-reply", key: ask.key, text: held.get(String(ask.id)) || "" }, window.location.origin);
+  });
+
   const originalFetch = window.fetch;
   window.fetch = function (input, init) {
     const url = typeof input === "string" ? input : (input && input.url) || "";
@@ -82,6 +104,7 @@
         kind: String(response.headers.get("content-type") || ""), waited: Date.now() - started,
       });
       drain(response, id, url);
+      if (method.toUpperCase() === "GET") { keep(url, response); }
       return response;
     }, (error) => {
       post({ type: "response.failed", id, url, method, note: String(error) });

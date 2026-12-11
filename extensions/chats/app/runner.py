@@ -47,6 +47,8 @@ class Outcome:
 def run_job(job: Job) -> Outcome:
     seen: list[Context] = []
 
+    # One visit, one tab: every action of a visit runs in its tab, and the tab closes when the visit ends,
+    # so no tab stays open on the site during the pause before the next visit.
     def attempt() -> Halt | None:
         with Visit(job.broker, job.site) as visit:
             ctx = Context(visit=visit, site=job.site, journal=job.journal, **job.context)
@@ -61,11 +63,18 @@ def run_job(job: Job) -> Outcome:
         stop_if_cancelled(job)
         wait_after_send(job)
         halt = Retrier(job.limit_seconds, sleep=lambda seconds: pause(job, seconds)).run(attempt)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, SystemExit) as error:
+        known = seen and seen[-1].row.get("status")
+        log(f"[{job.site}] broke off after the work{' (its result is kept)' if known else ''}: {error}")
+        halt = None if known else Halt("error", f"broke off halfway: {error}")
     except WaitCancelled:
         log(f"[{job.site}] stopped from the extension - not entering the chat any more")
         halt = Halt("cancelled", "stopped from the extension popup")
     finally:
-        job.broker.end_wait(job.site)
+        try:
+            job.broker.end_wait(job.site)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, SystemExit) as trouble:
+            log(f"[{job.site}] could not end the wait at the broker: {trouble}")
     return Outcome(job.site, seen[-1] if seen else Context(visit=cast(Visit, None), site=job.site), halt)
 
 
@@ -113,7 +122,13 @@ def run_all(jobs: list[Job]) -> list[Outcome]:
         threads.append(thread)
     for thread in threads:
         thread.join()
-    return [done[job.site] for job in jobs if job.site in done]
+    return [done.get(job.site) or lost_outcome(job) for job in jobs]
+
+
+def lost_outcome(job: Job) -> Outcome:
+    log(f"[{job.site}] the job ended without a result - see the trace: webchat.py trace --run {job.broker.run_id}")
+    return Outcome(job.site, Context(visit=cast(Visit, None), site=job.site),
+                   Halt("error", "the job ended without a result; whether the question was sent is unknown, check with collect"))
 
 
 def traced(job: Job) -> Outcome:

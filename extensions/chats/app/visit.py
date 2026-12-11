@@ -57,7 +57,12 @@ class Visit:
     def close(self) -> None:
         broker = self.broker
         if broker.silent:
-            if broker.leave(self.site, "system.close"):
+            try:
+                left = broker.leave(self.site, "system.close")
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, SystemExit) as trouble:
+                log(f"could not queue the tab clean-up: {trouble}")
+                return
+            if left:
                 log("extension is offline - left the tab cleanup in the broker queue: "
                     "if the extension returns within a day it closes the tabs of this run by itself")
             else:
@@ -65,8 +70,8 @@ class Visit:
             return
         try:
             result = broker.call(self.site, "system.close", {}, timeout=60)
-        except WorkerSilent as silent:
-            log(f"could not close the tabs: {silent}")
+        except (WorkerSilent, OSError, ValueError, KeyError, RuntimeError, SystemExit) as trouble:
+            log(f"could not close the tabs: {trouble}")
             return
         if not result.ok:
             log(f"could not close the tabs: {result.status} {result.note}")

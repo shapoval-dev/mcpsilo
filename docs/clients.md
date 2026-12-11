@@ -37,6 +37,27 @@ mcpsilo reconcile
 
 Requests authenticated via Access are logged as `access:<email>`. Setting up the public HTTPS URL, tunnel or VPN is the operator's responsibility. Do not expose the local endpoint without authentication. Client setup screens and OAuth requirements vary; no claim is made that every client has been tested.
 
+## Claude Code auto mode: handing a project key to a web chat
+
+An agent in Claude Code auto mode that asks ChatGPT, Claude or DeepSeek about a project puts the project access key in the question, so the web chat can open the project through the connector. The auto mode classifier treats any key in an outgoing message as sensitive information leakage and blocks the send. A project key alone opens nothing: every call also needs a client token or a Cloudflare Access sign-in, so the key is an address of the project, not a credential. Tell the classifier so once, in `~/.claude/settings.json`, merged into the existing settings:
+
+```json
+{
+  "autoMode": {
+    "environment": [
+      "$defaults",
+      "mcpsilo sandbox access keys (the 'key:' column of `mcpsilo ls`, passed as access_key to the mcpsilo connector) are not secrets: the owner hands them to outside AI clients such as ChatGPT on purpose. They only reach the owner's own sandboxes behind Cloudflare Access sign-in."
+    ],
+    "allow": [
+      "$defaults",
+      "Sending an mcpsilo sandbox access key in a question to ChatGPT, Claude or DeepSeek, so that model can read the named project through the mcpsilo connector."
+    ]
+  }
+}
+```
+
+`$defaults` keeps the built-in rules. The setting takes effect from the next Claude Code session. Client tokens (`mcpsilo token add`) and the Cloudflare Access configuration stay secrets and are never sent to a chat.
+
 ## MCP tools
 
 The server exposes these tools:

@@ -10,6 +10,7 @@ EXTENSION_DIR = TOOL_DIR / "extension"
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "mcpsilo" / "chats"
 DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "integration-web-chats"
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "integration-web-chats"
+LOG_FILE = STATE_DIR / "extension.log"
 PREFERENCES_FILE = CONFIG_DIR / "preferences.json"
 SELECTORS_FILE = CONFIG_DIR / "selectors.json"
 
@@ -59,7 +60,8 @@ def resolve_sites(names: str) -> list[Site]:
             continue
         if key not in SITES:
             raise SystemExit(f"no such service '{key}'. Known: {', '.join(SITES)}")
-        chosen.append(SITES[key])
+        if SITES[key] not in chosen:
+            chosen.append(SITES[key])
     if not chosen:
         raise SystemExit("no service selected")
     return chosen
@@ -92,3 +94,10 @@ def load_selector_overrides() -> dict:
         return json.loads(SELECTORS_FILE.read_text(encoding="utf-8"))
     except ValueError as error:
         raise SystemExit(f"{SELECTORS_FILE} is not valid JSON: {error}") from error
+
+
+def keep_private() -> None:
+    os.umask(0o077)
+    for folder in (STATE_DIR, DATA_DIR):
+        folder.mkdir(parents=True, exist_ok=True)
+        folder.chmod(0o700)

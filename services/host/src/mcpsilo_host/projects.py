@@ -7,10 +7,9 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
+from mcpsilo_protocol.access import new_token
 from mcpsilo_protocol.browser_policy import browser_origins
 from mcpsilo_protocol.files import write_private
-
-from mcpsilo_host.state import new_token
 
 CONFIG_FILE = "config.toml"
 
@@ -163,14 +162,14 @@ class ProjectsConfig:
             "\n".join(
                 [
                     "[[project]]",
-                    f"path = {json.dumps(str(project.path))}",
-                    f"image = {json.dumps(project.image.value)}",
+                    f"path = {json.dumps(str(project.path), ensure_ascii=False)}",
+                    f"image = {json.dumps(project.image.value, ensure_ascii=False)}",
                     f"enabled = {'true' if project.enabled else 'false'}",
-                    f"key = {json.dumps(project.key)}",
-                    f"include = {json.dumps([str(item) for item in project.include])}",
-                    f"exclude = {json.dumps([str(item) for item in project.exclude])}",
-                    f"mounts = {json.dumps([str(item) for item in project.mounts])}",
-                    f"browser_origins = {json.dumps(list(project.browser_origins))}",
+                    f"key = {json.dumps(project.key, ensure_ascii=False)}",
+                    f"include = {json.dumps([str(item) for item in project.include], ensure_ascii=False)}",
+                    f"exclude = {json.dumps([str(item) for item in project.exclude], ensure_ascii=False)}",
+                    f"mounts = {json.dumps([str(item) for item in project.mounts], ensure_ascii=False)}",
+                    f"browser_origins = {json.dumps(list(project.browser_origins), ensure_ascii=False)}",
                 ]
             )
             for project in projects

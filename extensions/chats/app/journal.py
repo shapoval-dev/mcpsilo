@@ -44,7 +44,7 @@ class Journal:
             log(f"[{self.site}] our question is not in the task journal - judging by the last question in the chat")
         before = (self.answer.get("check") if self.task_id else self.memory) or {}
         prompt = as_asked(self.prompt, str(self.answer.get("delivery") or "")) if sent_at else ""
-        return Expectation(prompt, sent_at, before)
+        return Expectation(prompt, sent_at, before, bool(self.answer.get("research")))
 
     def seen(self, landing: Landing) -> None:
         if landing.look:

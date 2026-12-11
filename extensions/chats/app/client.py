@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -53,7 +53,8 @@ class WorkerSilent(Exception):
         self.sent = op == "chat.send" and stage in ("handed", "running")
         self.lead = f"extension is offline {when}: {what} - there will be no answer."
         if self.sent:
-            tail = "the question may already be in the chat - do not send it again blindly, check the chat first: webchat.py check"
+            tail = ("the question may already be in the chat - do not send it again blindly, check the chat first: "
+                    "webchat.py collect --task <task>")
         elif op == "chat.delete" and stage in ("handed", "running"):
             tail = "the chat may already be deleted - check it in the service before deleting again"
         else:
@@ -139,6 +140,9 @@ class Broker:
     def wire_switch(self, on: bool, name: str = "") -> dict[str, Any]:
         return self._post("/wire/switch", {"on": on, "name": name})
 
+    def health(self) -> dict[str, Any]:
+        return self._get("/health")
+
     def worker_silent_for(self) -> float:
         seen = self._get("/health").get("worker_seen_at") or 0
         return time.time() - seen if seen else float("inf")
@@ -181,14 +185,13 @@ class Broker:
         args: Optional[dict[str, Any]] = None,
         timeout: float = 0.0,
         close: bool = False,
-        on_progress: Optional[Callable[[dict[str, Any]], None]] = None,
     ) -> Result:
         args = args or {}
         contract.check(op, args)
         # Nothing is queued for an extension that is already gone: a queued
         # operation could run much later, when nobody waits for it any more.
         self._check_worker(site, op)
-        return self._call_once(site, op, args, timeout, close, on_progress)
+        return self._call_once(site, op, args, timeout, close)
 
     def _call_once(
         self,
@@ -197,7 +200,6 @@ class Broker:
         args: dict[str, Any],
         timeout: float,
         close: bool,
-        on_progress: Callable[[dict[str, Any]], None] | None,
     ) -> Result:
         item = {
             "site": site, "op": op, "args": args, "timeout": timeout,
@@ -208,7 +210,7 @@ class Broker:
         op_id = batch["ops"][0]
         tracing.write("cli", "call.sent", pid=os.getpid(), site=site, op=op, op_id=op_id, args=tracing.brief(args),
                     timeout=timeout, close=close)
-        result = self._await(batch["batch_id"], op_id, site, op, timeout, on_progress)
+        result = self._await(batch["batch_id"], op_id, site, op, timeout)
         tracing.write("cli", "call.result", pid=os.getpid(), site=site, op=op, op_id=op_id, status=result.status,
                     note=result.note, ms=round((time.monotonic() - started) * 1000), value=tracing.brief(result.value))
         return result
@@ -234,12 +236,10 @@ class Broker:
         site: str,
         op: str,
         timeout: float,
-        on_progress: Optional[Callable[[dict[str, Any]], None]],
     ) -> Result:
         result = Result(site=site, op=op)
         deadline = time.monotonic() + timeout + EXTENSION_CEILING_EXTRA + CEILING_MARGIN if timeout > 0 else None
         failures = 0
-        seen_progress: dict[str, Any] = {}
         checked = time.monotonic()
         while deadline is None or time.monotonic() < deadline:
             try:
@@ -254,9 +254,6 @@ class Broker:
                 continue
             body = state["ops"][0]
             result.status, result.note, result.value = body["status"], body["note"], body["value"]
-            if on_progress and body.get("progress") and body["progress"] != seen_progress:
-                seen_progress = body["progress"]
-                on_progress(seen_progress)
             if result.status not in contract.WAITING:
                 return result
             if time.monotonic() - checked >= HEALTH_EVERY:
@@ -306,6 +303,9 @@ class Broker:
             self._post("/wait/done", {"wait_id": self.wait_id, "site": site}, timeout=WAIT_TIMEOUT)
         except SystemExit:
             pass
+
+    def cancel_wait(self, task: str, site: str) -> None:
+        self._post("/wait/cancel", {"task": task, "site": site}, timeout=WAIT_TIMEOUT)
 
     def _post(self, path: str, payload: dict[str, Any], timeout: float = 30) -> dict[str, Any]:
         request = urllib.request.Request(

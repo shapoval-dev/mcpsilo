@@ -212,7 +212,9 @@
   // at all ("empty" - only then the typing is repeated).
   const PASTE_SETTLE_MS = 2000;
   const PASTE_CLEAR_MS = 1500;
-  const ATTACHED_TEXT = "Ответь на вопросы из приложенного файла: прочитай его целиком и выполни всё, что в нём написано.";
+  // Same text in app/delivery.py ATTACHED_TEXT - change both.
+  const ANSWER_IMAGE_PX = 100;
+  const ATTACHED_TEXT = "Answer the questions in the attached file: read it in full and do everything it says. Answer in the language of the file.";
 
   const tileLabels = (ctx) => {
     const scope = attachmentArea(ctx);
@@ -499,6 +501,31 @@
   // the operation script hears them here, without a single request of its own to the service.
   const WIRE_MARK = "webchat-wire";
 
+  // The conversation as the page itself loaded it (page/observer.js keeps it): no request
+  // of ours. Empty when the page has not loaded it within the wait.
+  const PAGE_COPY_WAIT_MS = 8000;
+  const pageCopy = async (id, wait = PAGE_COPY_WAIT_MS) => {
+    const deadline = Date.now() + wait;
+    for (;;) {
+      const text = await new Promise((resolve) => {
+        const key = Math.random().toString(36).slice(2);
+        const timer = setTimeout(() => { window.removeEventListener("message", on); resolve(""); }, 400);
+        const on = (event) => {
+          const reply = event.data;
+          if (event.source !== window || !reply || reply.mark !== "webchat-held-reply" || reply.key !== key) { return; }
+          clearTimeout(timer);
+          window.removeEventListener("message", on);
+          resolve(String(reply.text || ""));
+        };
+        window.addEventListener("message", on);
+        window.postMessage({ mark: "webchat-held-ask", key, id }, location.origin);
+      });
+      if (text || Date.now() >= deadline) { return text; }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+
+
   const watchNetwork = () => {
     const seen = [];
     const listen = (event) => {
@@ -617,7 +644,9 @@
       // the chat opened. The feed did not show, but the address is ours - the conversation is taken
       // from the API, and the check judges by it.
       if (!moved() && typeof ctx.site.transcript === "function") {
-        const got = await ctx.site.transcript(ctx, id);
+        // The page did not show the chat: the page copy if it has one, our own request never -
+        // the service limits requests, and one more of ours only prolongs the limit.
+        const got = await ctx.site.transcript(ctx, id, false);
         if (got.body) {
           return { ...look, screen, feed_api: true, history: got.body, http: got.http || 0, history_note: got.note || "" };
         }
@@ -625,20 +654,35 @@
       }
       return { ...look, screen };
     }
+    // A drawn picture is not inside the text node of the answer: every large image after our question counts.
+    const pictureCount = (ctx) => {
+      const asks = requests(ctx);
+      const ask = asks[asks.length - 1];
+      return dom().all("main img").filter((image) => image.getBoundingClientRect().width >= ANSWER_IMAGE_PX
+        && (!ask || (ask.compareDocumentPosition(image) & Node.DOCUMENT_POSITION_FOLLOWING))).length;
+    };
     const onPage = () => {
       const asks = requests(ctx);
       const node = afterLastRequest(ctx);
       return {
         asked: asks.length ? dom().clean(asks[asks.length - 1].innerText || "").slice(0, 400) : "",
         text: node ? String(node.innerText || "").trim() : "",
+        // A drawn picture is an answer too: it has no text at all.
+        images: pictureCount(ctx),
         copy_ready: copyButtonFor(ctx, node) !== null,
       };
     };
+    // The conversation comes from the page's own load of it: no request of ours. Our own
+    // request is made only when files (--files) or a deep research report need it and
+    // the page has no copy.
+    // A service whose page does not load the conversation by a request we can keep
+    // (Claude loads it by an RPC stream) gets our one request per visit.
+    const needsHistory = !!(args && (args.download || args.history)) || !ctx.site.pageLoadsConversation;
     if (typeof ctx.site.transcript === "function") {
-      const got = await ctx.site.transcript(ctx, id);
+      const got = await ctx.site.transcript(ctx, id, needsHistory);
       if (got.body) {
         const started = typeof ctx.site.startResearch === "function" ? await ctx.site.startResearch(ctx, got.body) : "";
-        return { ...look, history: got.body, http: got.http || 0, history_note: got.note || "", research_started: started };
+        return { ...look, history: got.body, from_page: !!got.from_page, http: got.http || 0, history_note: got.note || "", research_started: started };
       }
       // 07.10 at 15:32: the feed of a heavy chat showed on the page (the page
       // got its own load of the conversation), while our second request of the same
@@ -1237,6 +1281,6 @@
     ops,
     composer, awaitComposer, needsLogin, answers, freshAnswer, copyButtonFor, generating,
     sendText, watchNetwork, confirmPosted, check, alerts, confirmAttached, rateLimit, probeReport, sample, inspect, chooseInDialog, optionsButton, removeRecord, chatAlive,
-    rowTitle, projectBase, standIn,
+    rowTitle, projectBase, standIn, pageCopy,
   };
 })();

@@ -8,7 +8,12 @@ from pydantic import BaseModel
 from mcpsilo_protocol.files import write_private
 
 ACCESS_FILE = "tokens.json"
+TOKEN_CHARS = 8
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9]{0,31}$")
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(TOKEN_CHARS)[:TOKEN_CHARS]
 
 
 class AccessNameError(ValueError):
@@ -38,7 +43,7 @@ class AccessList(BaseModel):
     def issue(self, name: str) -> str:
         if not NAME_PATTERN.match(name):
             raise AccessNameError("token name: a lowercase letter, then up to 31 lowercase letters or digits")
-        token = f"{name}-{secrets.token_urlsafe(32)}"
+        token = f"{name}-{new_token()}"
         self.tokens = [entry for entry in self.tokens if entry.name != name] + [AccessToken(name=name, token=token)]
         return token
 

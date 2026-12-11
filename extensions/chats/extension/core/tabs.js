@@ -27,6 +27,73 @@ const chatKey = (address) => {
   return `${parsed.host}${parsed.pathname.replace(/\/+$/, "")}`;
 };
 
+const CLOSE_TRIES = 3;
+const CLOSE_RETRY_MS = 700;
+
+const reason = (trouble) => String((trouble && trouble.message) || trouble);
+
+const looked = async (read, missing) => {
+  try {
+    return { state: "open", item: await read() };
+  } catch (trouble) {
+    const error = reason(trouble);
+    return { state: missing.test(error) ? "gone" : "unknown", error };
+  }
+};
+
+// Chrome answers "No tab with id" / "No window with id" for what is gone; any other refusal leaves its fate unknown.
+const lookTab = (tabId) => looked(() => chrome.tabs.get(tabId), /no tab with id/i);
+const lookWindow = (windowId) => looked(() => chrome.windows.get(windowId), /no window with id/i);
+
+// Closing the last tab of a window closes the window, and with it the whole browser when
+// it is the only one: the owner's window gets a new tab first. Our own work window may close.
+const keepWindowOpen = async (tab) => {
+  if (!tab || tab.windowId === undefined) { return; }
+  const stored = await chrome.storage.local.get({ [WINDOW_KEY]: null, [OWN_WINDOW_KEY]: true });
+  if (stored[WINDOW_KEY] === tab.windowId && stored[OWN_WINDOW_KEY] !== false) { return; }
+  const siblings = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
+  if (siblings.length !== 1) { return; }
+  const placed = await chrome.tabs.create({ windowId: tab.windowId, active: true }).catch((trouble) => ({ error: reason(trouble) }));
+  transport.trace("tab.window_kept", { tab: tab.id, window: tab.windowId, new_tab: placed.id, error: placed.error || "" });
+};
+
+const removeTab = async (tabId, why) => {
+  const before = await lookTab(tabId);
+  if (before.state === "gone") {
+    transport.trace("tab.close_skipped", { tab: tabId, why, reason: "the tab is already gone" });
+    return "absent";
+  }
+  transport.trace("tab.close_requested", { tab: tabId, why, url: (before.item && before.item.url) || "", check_error: before.error || "" });
+  await keepWindowOpen(before.item);
+  let removeError = "";
+  let last = before;
+  for (let attempt = 1; attempt <= CLOSE_TRIES; attempt += 1) {
+    removeError = "";
+    await chrome.tabs.remove(tabId).catch((trouble) => { removeError = reason(trouble); });
+    last = await lookTab(tabId);
+    if (last.state === "gone") {
+      transport.trace("tab.closed", { tab: tabId, why, attempt, remove_error: removeError });
+      return "closed";
+    }
+    transport.trace("tab.close_retry", {
+      tab: tabId, why, attempt, state: last.state,
+      remove_error: removeError, check_error: last.error || "",
+      url: (last.item && last.item.url) || "",
+    });
+    await pause(CLOSE_RETRY_MS);
+  }
+  transport.trace("tab.close_failed", {
+    tab: tabId, why, tries: CLOSE_TRIES, state: last.state,
+    remove_error: removeError,
+    check_error: last.error || "",
+    reason: last.state === "open" ? "the tab stayed open" : "could not check whether the tab closed",
+    url: (last.item && last.item.url) || "",
+  });
+  return "failed";
+};
+
+const gone = (outcome) => outcome !== "failed";
+
 let queue = Promise.resolve();
 
 const lock = (job) => {
@@ -51,7 +118,7 @@ const workspace = {
       return known;
     }
     const created = await chrome.windows.create({
-      url: firstUrl || "about:blank",
+      url: "about:blank",
       focused: false,
       state: "minimized",
     }).catch((error) => {
@@ -59,8 +126,10 @@ const workspace = {
       return null;
     });
     if (!created) { return null; }
-    await chrome.storage.local.set({ [WINDOW_KEY]: created.id, [OWN_WINDOW_KEY]: true });
-    transport.trace("window.created", { window: created.id, url: firstUrl || "about:blank" });
+    const owners = await this.owners();
+    for (const tab of created.tabs || []) { owners[tab.id] = ""; }
+    await chrome.storage.local.set({ [WINDOW_KEY]: created.id, [OWN_WINDOW_KEY]: true, [OWNERS_KEY]: owners });
+    transport.trace("window.created", { window: created.id, for_url: firstUrl || "", tabs: (created.tabs || []).map((tab) => tab.id) });
     return created.id;
   },
 
@@ -141,14 +210,6 @@ const workspace = {
     return stored[OWNERS_KEY] || {};
   },
 
-  async claim(tabId, runId) {
-    return lock(async () => {
-      const owners = await this.owners();
-      owners[tabId] = runId || "";
-      await chrome.storage.local.set({ [OWNERS_KEY]: owners });
-    });
-  },
-
   async disown(tabId) {
     return lock(async () => {
       const owners = await this.owners();
@@ -169,43 +230,70 @@ const workspace = {
     await this.giveBack();
     if (!(await this.isMyWindow())) {
       await chrome.storage.local.remove([WINDOW_KEY, GROUPS_KEY]);
-      return;
+      return "not_mine";
     }
-    const tabs = await chrome.tabs.query({ windowId }).catch(() => null);
+    let queryError = "";
+    const tabs = await chrome.tabs.query({ windowId }).catch((trouble) => { queryError = reason(trouble); return null; });
     if (!tabs) {
-      await chrome.storage.local.remove(WINDOW_KEY);
-      return;
+      const seen = await lookWindow(windowId);
+      if (seen.state === "gone") {
+        await chrome.storage.local.remove(WINDOW_KEY);
+        transport.trace("window.close_skipped", { window: windowId, reason: "the window is already gone" });
+        return "absent";
+      }
+      transport.trace("window.close_failed", { window: windowId, stage: "query", state: seen.state, query_error: queryError, check_error: seen.error || "" });
+      return "failed";
     }
     const owners = await this.owners();
     const strangers = tabs.filter((tab) => owners[tab.id] === undefined);
     if (strangers.length) {
       transport.trace("window.kept", { window: windowId, strangers: strangers.length });
-      return;
+      return "kept";
     }
-    await chrome.windows.remove(windowId).catch(() => {});
-    transport.trace("window.closed", { window: windowId });
+    let removeError = "";
+    await chrome.windows.remove(windowId).catch((trouble) => { removeError = reason(trouble); });
+    const after = await lookWindow(windowId);
+    if (after.state !== "gone") {
+      transport.trace("window.close_failed", {
+        window: windowId, stage: "remove", state: after.state, remove_error: removeError, check_error: after.error || "",
+        reason: after.state === "open" ? "the window stayed open" : "could not check whether the window closed",
+      });
+      return "failed";
+    }
+    transport.trace("window.closed", { window: windowId, remove_error: removeError });
     await chrome.storage.local.remove(WINDOW_KEY);
+    return "closed";
   },
 
   async closeEverythingMine(runId, spare = [], everyRun = false) {
     const kept = new Set(spare);
+    const failed = [];
+    const closed = [];
+    const absent = [];
+    let stored = "";
     await lock(async () => {
       const owners = await this.owners();
       const mine = Object.keys(owners).filter((tabId) => everyRun || owners[tabId] === runId).map(Number);
       for (const tabId of mine) {
         if (kept.has(tabId)) { continue; }
-        await chrome.tabs.remove(tabId).catch(() => {});
+        const outcome = await removeTab(tabId, `cleanup of run ${runId || "-"}`);
+        if (!gone(outcome)) {
+          failed.push(tabId);
+          continue;
+        }
+        (outcome === "closed" ? closed : absent).push(tabId);
         await this.forgetChatsOf(tabId);
         delete owners[tabId];
       }
-      transport.trace("tabs.run_closed", { run: runId, closed: mine.filter((tabId) => !kept.has(tabId)), spared: [...kept] });
-      await chrome.storage.local.set({ [OWNERS_KEY]: owners });
+      await chrome.storage.local.set({ [OWNERS_KEY]: owners }).catch((trouble) => { stored = reason(trouble); });
     });
-    const remaining = Object.keys(await this.owners()).length;
-    if (remaining) { return [...kept]; }
-    const stored = await chrome.storage.local.get({ [WINDOW_KEY]: null });
-    if (stored[WINDOW_KEY] !== null) { await this.closeWorkWindow(stored[WINDOW_KEY]); }
-    return [...kept];
+    transport.trace("tabs.run_closed", { run: runId, closed, absent, failed, spared: [...kept], storage_error: stored });
+    let windowOutcome = "";
+    if (!Object.keys(await this.owners()).length) {
+      const saved = await chrome.storage.local.get({ [WINDOW_KEY]: null });
+      if (saved[WINDOW_KEY] !== null) { windowOutcome = await this.closeWorkWindow(saved[WINDOW_KEY]); }
+    }
+    return { kept: [...kept], failed, closed, absent, window: windowOutcome, storageError: stored };
   },
 
   async waitForLoad(tabId) {
@@ -308,10 +396,12 @@ const workspace = {
         const [keep, ...extra] = found;
         // Duplicates left from earlier runs are collapsed right here:
         // the conversation goes on in one tab, not in four copies.
+        const dropped = [];
         for (const doubled of extra) {
           const busy = await this.isBusy(doubled);
           if (busy) { continue; }
-          await chrome.tabs.remove(doubled).catch(() => {});
+          if (!gone(await removeTab(doubled, "duplicate of the conversation tab"))) { continue; }
+          dropped.push(doubled);
           await this.dropSessionsOf(doubled);
           delete owners[doubled];
         }
@@ -319,10 +409,10 @@ const workspace = {
         // would close it in the middle of the owner's work.
         if (!(await this.isBusy(keep))) { owners[keep] = runId || ""; }
         await chrome.storage.local.set({ [OWNERS_KEY]: owners });
-        for (const doubled of extra) { await this.forgetChatsOf(doubled); }
+        for (const doubled of dropped) { await this.forgetChatsOf(doubled); }
         await this.register(key, keep);
-        transport.trace("tab.reused", { tab: keep, url, chat_key: key, doubles: extra, run: runId });
-        return { tabId: keep, fresh: false, dropped: extra.length };
+        transport.trace("tab.reused", { tab: keep, url, chat_key: key, doubles: extra, dropped, run: runId });
+        return { tabId: keep, fresh: false, dropped: dropped.length };
       }
       const tabs = await chrome.tabs.query({ windowId });
       const spare = tabs.find((tab) => (tab.url === "about:blank" || tab.url === "chrome://newtab/")
@@ -368,11 +458,11 @@ const workspace = {
   },
 
   async close(tabId) {
-    transport.trace("tab.close", { tab: tabId });
-    await chrome.tabs.remove(tabId).catch(() => {});
+    if (!gone(await removeTab(tabId, "end of operation"))) { return false; }
     await this.forgetTab(tabId);
     await lock(() => this.forgetChatsOf(tabId));
     await this.disown(tabId);
+    return true;
   },
 
   async sessions() {

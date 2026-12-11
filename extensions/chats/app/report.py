@@ -1,6 +1,7 @@
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -12,10 +13,10 @@ from config import SITES
 MD_LINT = Path(__file__).resolve().parents[3] / "system" / "md-lint"
 FIXER = MD_LINT / ".venv" / "bin" / "pymarkdown"
 FIXER_CONFIG = MD_LINT / "pymarkdown.json"
-KEPT_TAGS = {"kbd", "sup", "sub"}
 CITATION = re.compile(r"<(?:FileCite|Cite)\b[^>]*/>")
 WIDGET_TAG = re.compile(r"</?([A-Za-z][\w-]*)\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*/?>")
 FENCE = re.compile(r"^\s*(```|~~~)")
+INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 
 
 def answer_file(out_dir: Path, site: str, body: dict[str, Any]) -> Path:
@@ -68,17 +69,38 @@ def clean(text: str) -> str:
         if FENCE.match(line):
             fenced = not fenced
         elif not fenced:
-            line = CITATION.sub("", line)
+            line = _outside_code(line, lambda part: CITATION.sub("", part))
             inside = depth > 0
-            for tag in WIDGET_TAG.finditer(line):
-                if tag.group(1).lower() not in KEPT_TAGS and not tag.group(0).endswith("/>"):
+            prose = INLINE_CODE.sub("", line)
+            widgets = [tag for tag in WIDGET_TAG.finditer(prose) if _is_widget(tag)]
+            for tag in widgets:
+                if not tag.group(0).endswith("/>"):
                     depth += -1 if tag.group(0).startswith("</") else 1
-            had_tag = WIDGET_TAG.search(line) is not None
-            line = WIDGET_TAG.sub(lambda tag: tag.group(0) if tag.group(1).lower() in KEPT_TAGS else "", line)
+            had_tag = bool(widgets)
+            line = _outside_code(line, _drop_widgets)
             if inside or had_tag:
                 line = line.strip()
         lines.append(line.rstrip())
     return "\n".join(lines).strip()
+
+
+def _is_widget(tag: re.Match[str]) -> bool:
+    name = tag.group(1)
+    return name[0].isupper() or "-" in name
+
+
+def _drop_widgets(part: str) -> str:
+    return WIDGET_TAG.sub(lambda found: "" if _is_widget(found) else found.group(0), part)
+
+
+def _outside_code(line: str, change: Callable[[str], str]) -> str:
+    parts, start = [], 0
+    for code in INLINE_CODE.finditer(line):
+        parts.append(change(line[start:code.start()]))
+        parts.append(code.group(0))
+        start = code.end()
+    parts.append(change(line[start:]))
+    return "".join(parts)
 
 
 def tidy(path: Path) -> None:

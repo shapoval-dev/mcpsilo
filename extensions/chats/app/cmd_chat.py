@@ -134,6 +134,9 @@ def start_broker(url: str, project: str = "") -> Broker:
     return broker
 
 
+UNCOLLECTED = ("sent", "unconfirmed", "lost", "writing", "stalled", "throttled", "unreachable")
+
+
 def command_ask(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     asking = read_asking(args, parser)
     wanted, task_id = pick_task(args, parser)
@@ -142,13 +145,12 @@ def command_ask(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
     tracing.TASK.set(task_id)
     if wanted:
         known = store.exists(wanted)
-        if args.new_chat and known:
-            for key in chosen:
-                store.forget_chat(wanted, key)
-            log(f"task '{wanted}': the previous chat is forgotten - continuing it in a NEW chat")
         follow = store.live_chats(wanted) if known else {}
         if follow and not args.to:
             chosen = [key for key in follow if key in SITES]
+        if args.new_chat:
+            follow = {key: url for key, url in follow.items() if key not in chosen}
+            log(f"task '{wanted}': continuing in a NEW chat ({', '.join(chosen)}); the previous chat stays bound until the new one is sent")
         log(f"task '{wanted}': {'continuing in ' + ', '.join(follow) if follow else 'no chat yet - will create one in the project'}")
     else:
         recent = store.latest_task()
@@ -158,6 +160,14 @@ def command_ask(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         parser.error("DeepSeek has no deep research - --research is only for chatgpt and claude")
     if args.stop and any(key not in follow for key in chosen):
         parser.error("--stop works only in the live chat of a task: --task <name> that already has one")
+    if not args.stop:
+        waiting = [key for key in chosen if key in follow and store.last_sent(wanted, key)[2].get("status") in UNCOLLECTED]
+        if waiting:
+            parser.error(
+                f"the previous question in {', '.join(waiting)} is sent and its answer is not collected yet - "
+                f"one chat, one question: collect it first (webchat.py collect --task {wanted}), "
+                "or, to correct the question, send the new one with --stop"
+            )
 
     first = start_broker(args.broker, asking.project)
     log(f"task {task_id}, run {first.run_id}: detailed trace - webchat.py trace --task {task_id}")
@@ -234,6 +244,9 @@ def takeout_of(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Tak
 
 def command_collect(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     targets = collect_targets(args, parser)
+    if args.history and len(targets) > 1:
+        sites = ", ".join(targets)
+        parser.error(f"--history writes one file, but the task has several services ({sites}) - name one: --site")
     takeout = takeout_of(args, parser)
     asking = read_asking(args, parser) if args.ask else None
     if args.ask and not args.task:
@@ -278,6 +291,23 @@ def print_lines(outcome: Outcome) -> None:
         print(f"{title if index == 0 else '':<10} {line}")
     if outcome.halt:
         print(f"{title if not lines else '':<10} {outcome.halt.state:<14} {outcome.halt.detail}")
+
+
+def command_drop(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """The answer came as a file: the collect of this task has nothing left to wait for.
+    Its waits end as from the popup Cancel; the chat and its answer are not touched."""
+    if not store.exists(args.task):
+        raise SystemExit(f"task '{args.task}' is not in the storage")
+    only = [site.key for site in resolve_sites(args.to)] if args.to else None
+    sites = [site for site in store.live_chats(args.task) if not only or site in only]
+    if not sites:
+        print("this task has no live chats")
+        return 0
+    broker = Broker(args.broker)
+    for site in sites:
+        broker.cancel_wait(args.task, site)
+        print(f"{site}: the collect wait of task {args.task} is ended; the chat is not touched")
+    return 0
 
 
 def command_stop(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:

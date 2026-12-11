@@ -23,6 +23,17 @@ export function pageTool(scope,name,args) {
   return run(scope,"tool",name,args);
 }
 
+// Closing the last tab of a window closes the window, and with it the whole browser when
+// it is the only one: the window gets a new tab first.
+async function removeTab(id) {
+  const tab = await chrome.tabs.get(id).catch(() => null);
+  if (tab) {
+    const siblings = await chrome.tabs.query({windowId:tab.windowId}).catch(() => []);
+    if (siblings.length === 1) await chrome.tabs.create({windowId:tab.windowId,active:true}).catch(() => {});
+  }
+  await chrome.tabs.remove(id);
+}
+
 export class OwnedTabs {
   constructor(project,origins,isLive) {
     this.project = project;
@@ -135,7 +146,7 @@ export class OwnedTabs {
       if (stillOwned) {
         const actual = await chrome.tabs.get(tab.id).catch(()=>null);
         if (actual && (tab.groupId===null ? actual.url==="about:blank" : actual.groupId===tab.groupId))
-          await chrome.tabs.remove(tab.id).catch(()=>{});
+          await removeTab(tab.id).catch(()=>{});
       }
       throw error;
     }
@@ -185,16 +196,23 @@ export class OwnedTabs {
 
   async closeTask(name) {
     const tabs = [...this.tabs.values()].filter(tab => tab.task === name);
+    const kept = [];
     await Promise.all(tabs.map(async tab => {
-      await chrome.tabs.remove(tab.id).catch(()=>{});
+      await removeTab(tab.id).catch(() => {});
+      const gone = await chrome.tabs.get(tab.id).then(() => false, error => /no tab with id/i.test(String(error?.message || error)));
+      if (!gone) {
+        kept.push(tab.id);
+        return;
+      }
       await this.release(tab);
     }));
+    if (kept.length) throw new Error("Tabs did not close: "+kept.join(", "));
   }
 
   async close(id) {
     const {tab} = await this.owned(id);
     this.check();
-    await chrome.tabs.remove(id);
+    await removeTab(id);
     await this.release(tab);
     return "Closed";
   }

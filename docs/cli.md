@@ -79,7 +79,7 @@ mcpsilo log status
 mcpsilo log off
 ```
 
-While the log is on, the gateway appends one JSON line per MCP tool call to `~/.local/state/mcpsilo/calls/calls.jsonl`: time, client, tool, arguments, the full result or the error text, and duration. The access key is shown by its first four characters only. The switch takes effect on the next call, without a restart. Results include command output, which may contain project secrets, so keep the file on this machine. The file is never rotated or removed by mcpsilo; delete it yourself when it is no longer needed.
+While the log is on, the gateway appends one JSON line per MCP tool call to `~/.local/state/mcpsilo/calls/calls.jsonl`: time, client, tool, arguments, the full result or the error text, and duration. The access key and every field named like a secret (token, password, cookie, key and the like) are written as `***` at any depth of the arguments and the result, whatever their type; values typed into a browser page (`value`, `text`, `prompt`) are written as their length; addresses lose their query and user part, and `name=value` pairs with a secret name are hidden in any text. Commands and their output are written as they are. The switch takes effect on the next call, without a restart. Results include command output, which may contain project secrets, so keep the file on this machine. The file is never rotated or removed by mcpsilo; delete it yourself when it is no longer needed.
 
 ## Configuration and state
 

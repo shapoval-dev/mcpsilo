@@ -9,6 +9,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from answertext import FINISHED, finished, tidy
+from delivery import ATTACHED_TEXT, EARLIER_ATTACHED_TEXTS
 from store import chat_key
 
 EXIT_CODES = {"done": 0, "writing": 2, "unreachable": 3, "error": 1, "not_delivered": 4, "limited": 5, "stalled": 6,
@@ -113,7 +114,12 @@ def _by_history(
         if notice:
             return Verdict("error", f'our question is not in the conversation, the page shows: "{notice}"', error_kind=IN_CHAT)
         return Verdict("not_delivered", _missing(messages, asked, prompt))
-    after = messages[ours[-1] + 1:]
+    following = messages[ours[-1] + 1:]
+    later = [index for index, message in enumerate(following) if message.get("role") == "user"]
+    after = following[:later[0]] if later else following
+    running = any(message.get("status") == "in_progress" for message in following)
+    if later and (running or value.get("busy")):
+        return Verdict("writing", "the chat is still answering a question asked after ours - waiting until it ends")
     replies = [message for message in after if message.get("role") == "assistant"]
     reports = [message for message in replies if message.get("kind") == "research"]
     if reports:
@@ -128,9 +134,6 @@ def _by_history(
     text = tidy(last.get("text") or "")
     if research and not research.get("ready") and not research.get("waiting") and research.get("status") not in RESEARCH_STOPPED:
         return Verdict("writing", f"research is still running ({research.get('status') or '-'})", chars=len(text))
-    latest = [index for index, message in enumerate(after) if message.get("role") == "user"]
-    current = after[latest[-1] + 1:] if latest else after
-    running = any(message.get("status") == "in_progress" for message in current)
     if last and finished(last) and not running:
         source = "answer and documents from the service conversation" if last.get("documents") else "answer from the service conversation"
         return Verdict("done", "answer finished", text=text, chars=len(text), source=source, answered_by=_models(replies))
@@ -197,6 +200,8 @@ def _by_page(
         return Verdict("error", f'the page shows: "{notice}"', chars=len(text), error_kind=IN_CHAT)
     if text and _only_tiles(text):
         return Verdict("writing", f"after the question the page has only file tiles ({len(text)} chars) - this is our question, not an answer; no answer yet", chars=0)
+    if not busy and int(page.get("images") or 0):
+        return Verdict("done", "answer finished (a picture)", text=text, chars=len(text), source="picture on the page")
     if text and not busy and (page.get("copy_ready") or int(before.get("chars", -1)) == len(text)):
         return Verdict("done", "answer finished", text=text, chars=len(text), source="answer markup")
     if limit and not text:
@@ -272,8 +277,9 @@ def _squeeze(value: str) -> str:
 
 
 def _is_mine(prompt: str, text: str) -> bool:
-    mine = _squeeze(prompt)[:PROMPT_HEAD]
-    return bool(mine) and mine in _squeeze(text)
+    asked = _squeeze(text)
+    forms = (prompt, *EARLIER_ATTACHED_TEXTS) if prompt == ATTACHED_TEXT else (prompt,)
+    return any(mine and mine in asked for mine in (_squeeze(form)[:PROMPT_HEAD] for form in forms))
 
 
 def _asked_now(message: dict[str, Any], sent_at: float) -> bool:

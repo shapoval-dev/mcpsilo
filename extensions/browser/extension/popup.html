@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <title>mcpsilo Browser</title>
 <style>
-:root{--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--surface:#ffffff;--field:#f6f8fc;--accent:#0b2bcc;--track:#cbd5e1;--ring:#8fa0ef;--radius:8px;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--text:#e2e8f0;--muted:#94a3b8;--line:#334155;--surface:#1e293b;--field:#243247;--accent:#5d77ff;--track:#475569;--ring:#0b2bcc}}
+:root{--error:#b91c1c;--warn:#b45309;--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--surface:#ffffff;--field:#f6f8fc;--accent:#0b2bcc;--track:#cbd5e1;--ring:#8fa0ef;--radius:8px;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--error:#f87171;--warn:#fbbf24;--text:#e2e8f0;--muted:#94a3b8;--line:#334155;--surface:#1e293b;--field:#243247;--accent:#5d77ff;--track:#475569;--ring:#0b2bcc}}
 *{box-sizing:border-box}
 html,body{width:320px;min-width:320px;max-width:320px;overflow-x:hidden}
 body{margin:0;background:var(--surface);color:var(--text);font:13px/1.45 system-ui,sans-serif}
@@ -38,6 +38,16 @@ button:hover{border-color:var(--accent);color:var(--accent)}
 button:disabled{opacity:.5;cursor:default}
 input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .empty{margin:0 2px;color:var(--muted);font-size:12px}
+.status.error,.alert.error b{color:var(--error)}
+.status.warn,.alert.warn b{color:var(--warn)}
+.alert{display:grid;gap:2px;margin-top:12px;padding:10px 12px;border:1px solid currentColor;border-radius:var(--radius);font-size:12px}
+.alert.error{color:var(--error)}
+.alert.warn{color:var(--warn)}
+.alert.note{color:var(--line)}
+.alert.note b{color:var(--text)}
+.alert div{display:grid;gap:2px;color:var(--text)}
+.alert div span:nth-child(even){color:var(--muted)}
+.alert[hidden]{display:none}
 .credit{margin:0;padding:10px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);text-align:center}
 .credit a{color:var(--accent);text-decoration:none;border-radius:4px}
 .credit a:hover{text-decoration:underline}
@@ -45,15 +55,16 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(-
 </head>
 <body>
 <header>
-  <img id="icon" src="icons/off-48.png" alt="">
+  <img src="icons/on-48.png" alt="">
   <div>
     <h1>mcpsilo Browser</h1>
-    <p class="status" id="status">Off</p>
+    <p class="status" id="status">Checking status…</p>
   </div>
 </header>
 <main>
   <label class="switch"><input type="checkbox" id="enabled" disabled>Let agents use this browser</label>
   <p class="hint">Agents open their own background tabs, only on the addresses each project allows.</p>
+  <div class="alert" id="alert" role="status" hidden><b id="alert-title"></b><div id="alert-lines"></div></div>
   <section id="work" hidden>
     <h2>Agent tasks</h2>
     <ul id="tasks"></ul>

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <title>mcpsilo Chats</title>
 <style>
-:root{--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--surface:#ffffff;--field:#f6f8fc;--accent:#0b2bcc;--track:#cbd5e1;--ring:#8fa0ef;--radius:8px;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--text:#e2e8f0;--muted:#94a3b8;--line:#334155;--surface:#1e293b;--field:#243247;--accent:#5d77ff;--track:#475569;--ring:#0b2bcc}}
+:root{--error:#b91c1c;--warn:#b45309;--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--surface:#ffffff;--field:#f6f8fc;--accent:#0b2bcc;--track:#cbd5e1;--ring:#8fa0ef;--radius:8px;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--error:#f87171;--warn:#fbbf24;--text:#e2e8f0;--muted:#94a3b8;--line:#334155;--surface:#1e293b;--field:#243247;--accent:#5d77ff;--track:#475569;--ring:#0b2bcc}}
 *{box-sizing:border-box}
 html,body{width:320px;min-width:320px;max-width:320px;overflow-x:hidden}
 body{margin:0;background:var(--surface);color:var(--text);font:13px/1.45 system-ui,sans-serif}
@@ -38,6 +38,15 @@ button:hover{border-color:var(--accent);color:var(--accent)}
 button:disabled{opacity:.5;cursor:default}
 input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .empty{margin:0 2px;color:var(--muted);font-size:12px}
+.status.error,.alert.error b{color:var(--error)}
+.status.warn,.alert.warn b,.pending{color:var(--warn)}
+.alert{display:grid;gap:2px;margin-top:12px;padding:10px 12px;border:1px solid currentColor;border-radius:var(--radius);font-size:12px}
+.alert.error{color:var(--error)}
+.alert.warn{color:var(--warn)}
+.alert span{color:var(--text)}
+.alert[hidden],.pending[hidden],section[hidden]{display:none}
+.pending{margin:8px 12px 0;font-size:12px}
+.op small+small{white-space:normal}
 .credit{margin:0;padding:10px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);text-align:center}
 .credit a{color:var(--accent);text-decoration:none;border-radius:4px}
 .credit a:hover{text-decoration:underline}
@@ -45,22 +54,31 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(-
 </head>
 <body>
 <header>
-  <img id="icon" src="icons/off-48.png" alt="">
+  <img src="icons/on-48.png" alt="">
   <div>
     <h1>mcpsilo Chats</h1>
-    <p class="status" id="status"></p>
+    <p class="status" id="status">Checking status…</p>
   </div>
 </header>
 <main>
-  <label class="switch"><input id="enabled" type="checkbox">Let agents use web chats</label>
+  <label class="switch"><input id="enabled" type="checkbox" disabled>Let agents use web chats</label>
   <p class="hint">Agents ask ChatGPT, Claude and DeepSeek in their own tabs and bring back the answers.</p>
+  <div class="alert" id="alert" role="status" hidden><b id="alert-title"></b><span id="alert-hint"></span></div>
+  <p class="pending" id="pending" hidden></p>
   <section>
     <h2>Agent chats</h2>
     <ul id="ops"></ul>
     <p class="empty" id="ops-note"></p>
   </section>
+  <section id="problems-box" hidden>
+    <h2>Recent chat errors</h2>
+    <ul id="problems"></ul>
+    <p class="empty">Last 30 minutes. Details: the command output or webchat.py log.</p>
+  </section>
 </main>
 <p class="credit"><a href="https://github.com/shapoval-dev/mcpsilo" target="_blank" rel="noopener">mcpsilo on GitHub</a></p>
+<script src="core/transport.js"></script>
+<script src="core/status.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

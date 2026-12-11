@@ -12,6 +12,8 @@ IMAGES_TIMEOUT = 180.0
 HISTORY_TIMEOUT = 180.0
 
 
+HTTP_TOO_MANY = 429
+
 class CollectAnswer:
     tolerates_writing = False
 
@@ -54,6 +56,9 @@ class CollectAnswer:
             return None
         got = ctx.visit.call("chat.images", {}, IMAGES_TIMEOUT)
         if not got.ok:
+            if got.value.get("http") == HTTP_TOO_MANY:
+                return Halt("throttled", f"the answer is ready, but the service limits requests (429) - the pictures are taken on the next visit: {got.note}",
+                            retryable=True, throttled=True)
             return Halt("error", f"could not collect the pictures: {got.note or got.status}")
         folder.mkdir(parents=True, exist_ok=True)
         for image in got.value.get("images", []):

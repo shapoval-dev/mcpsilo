@@ -10,19 +10,31 @@ from typing import Any
 
 import tracing
 from client import Broker
+from config import LOG_FILE
 
 
 def command_log(args: argparse.Namespace) -> int:
     broker = Broker(args.broker)
     broker.ensure_running()
-    shown = 0
-    while True:
-        lines = broker.log_lines(args.tail if shown == 0 else 200)
-        for line in lines[shown:] if shown else lines:
+    if not args.follow:
+        for line in broker.log_lines(args.tail):
             print(line)
-        shown = len(lines)
-        if not args.follow:
-            return 0
+        return 0
+    position = 0
+    first = True
+    while True:
+        if LOG_FILE.exists():
+            if LOG_FILE.stat().st_size < position:
+                position = 0
+            with LOG_FILE.open("rb") as handle:
+                handle.seek(position)
+                fresh = handle.read()
+            cut = fresh.rfind(b"\n") + 1
+            position += cut
+            lines = fresh[:cut].decode("utf-8", errors="replace").splitlines()
+            for line in lines[-args.tail:] if first else lines:
+                print(line, flush=True)
+        first = False
         time.sleep(2)
 
 

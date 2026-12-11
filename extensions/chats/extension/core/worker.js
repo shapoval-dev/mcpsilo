@@ -1,4 +1,4 @@
-importScripts("transport.js", "tabs.js", "page.js", "recipes.js", "../sites/claude.js", "../sites/chatgpt.js", "../sites/deepseek.js");
+importScripts("transport.js", "status.js", "tabs.js", "page.js", "recipes.js", "../sites/claude.js", "../sites/chatgpt.js", "../sites/deepseek.js");
 
 const ACTIVE_KEY = "active";
 const POLL_ALARM = "poll";
@@ -10,6 +10,7 @@ const registry = globalThis.__webchat.sites;
 let polling = false;
 let brokerReached = null;
 let handsFull = false;
+let reloading = false;
 
 // Operations this service worker is executing itself right now (tab lookup,
 // file placement). They run detached from the poll loop, and
@@ -121,7 +122,7 @@ async function reachable(tabId) {
 // froze the tab, even before the operation hits the waiting ceiling.
 const SLOW_PROBE_MS = 10000;
 
-async function probed(tabId, record, site) {
+async function probed(tabId, record) {
   const started = Date.now();
   const verdict = await reachable(tabId);
   const spent = Math.round((Date.now() - started) / 100) / 10;
@@ -205,6 +206,13 @@ async function tabFor(record) {
       await pause(600);
       const loaded = await workspace.waitForLoad(tabId);
       if (loaded && loaded.url) { await lock(() => workspace.register(chatKey(loaded.url), tabId)); }
+    } else if (ref.url && !OWN_PAGE_OPS.includes(record.op) && !record.op.startsWith("project.")) {
+      // The owner may have led the tab to another chat between the steps of a visit:
+      // clearing the field or attaching a file there would touch the wrong chat.
+      const now = await chrome.tabs.get(tabId).catch(() => null);
+      if (!now || chatKey(now.url || "") !== chatKey(ref.url)) {
+        throw new Error(`the tab left this chat (now at ${(now && now.url) || "an unknown page"}) - not touching it`);
+      }
     }
     return tabId;
   }
@@ -238,14 +246,18 @@ async function tabFor(record) {
   const opened = await open();
   // A tab Chrome lets no script into is closed and the op refused: opening the
   // page once more would be a second load nobody asked for.
-  if (await probed(opened.tabId, record, site) === "hung") {
+  const verdict = await probed(opened.tabId, record);
+  if (verdict === "hung") {
     const stuck = opened.tabId;
     const state = await tabState(stuck);
-    await workspace.close(stuck);
+    const closed = await workspace.close(stuck);
+    if (!closed) {
+      throw new Error(`${deafNote(stuck, state)} - could not close the tab (tab.close_failed), not reopening`);
+    }
     record.tab_id = null;
     throw new Error(`${deafNote(stuck, state)} - closed the tab, not reopening`);
   }
-  if (await onErrorPage(opened.tabId)) { throw await errorPageFailure(opened.tabId); }
+  if (verdict === "error-page") { throw await errorPageFailure(opened.tabId); }
   record.opened_where = opened.mine
     ? `${opened.fresh ? "in its own window" : "in the previous conversation tab"} (regular Chrome windows seen: ${opened.windows})`
     : `${opened.fresh ? "in the user window" : "in the previous conversation tab"}${opened.grouped ? `, group "${record.project}"` : ", no group"}`;
@@ -456,32 +468,58 @@ async function placeFile(tabId, site, args, record) {
   }
 }
 
+function closeTrouble(swept) {
+  const parts = [];
+  if (swept.failed.length) { parts.push(`tabs did not close: ${swept.failed.join(", ")} (tab.close_failed)`); }
+  if (swept.window === "failed") { parts.push("the working window did not close (window.close_failed)"); }
+  if (swept.storageError) { parts.push(`tab bookkeeping was not saved: ${swept.storageError}`); }
+  return parts.join("; ");
+}
+
+async function reportClose(broker, op, swept, doneText) {
+  const value = { kept: swept.kept, failed: swept.failed, closed: swept.closed, absent: swept.absent, window: swept.window };
+  const trouble = closeTrouble(swept);
+  if (trouble) {
+    await transport.say(broker, "core", trouble, opFields(op));
+    await transport.result(broker, op.op_id, { status: "failed", note: trouble, value });
+    return;
+  }
+  await transport.say(broker, "core", doneText, opFields(op));
+  await transport.result(broker, op.op_id, { status: "done", value });
+}
+
 async function start(broker, op) {
   if (op.op === "system.close" && (op.args || {}).force) {
     // The owner's order for a stuck tab: every tab of ours goes, of every run, busy or not,
     // and the records of operations that will never finish are dropped with them.
-    await workspace.closeEverythingMine(op.run_id, [], true);
+    const swept = await workspace.closeEverythingMine(op.run_id, [], true);
     await chrome.storage.local.set({ [ACTIVE_KEY]: {} });
-    await transport.say(broker, "core", "closed all own tabs of all runs, forgot the hung operations", opFields(op));
-    await transport.result(broker, op.op_id, { status: "done", value: { kept: [] } });
+    await reportClose(broker, op, swept, "closed all own tabs of all runs, forgot the hung operations");
     return;
   }
   if (op.op === "system.close") {
     const busy = Object.values(await active())
       .filter((record) => record.op_id !== op.op_id && record.tab_id !== null)
       .map((record) => record.tab_id);
-    const left = await workspace.closeEverythingMine(op.run_id, busy);
-    await transport.say(broker, "core", busy.length
-      ? `closed own tabs, except those busy with other work: ${busy.join(", ")}`
-      : "closed own tabs and own window", opFields(op));
-    await transport.result(broker, op.op_id, { status: "done", value: { kept: left } });
+    const swept = await workspace.closeEverythingMine(op.run_id, busy);
+    await reportClose(broker, op, swept, swept.kept.length
+      ? `closed own tabs, except those busy with other work: ${swept.kept.join(", ")}`
+      : "closed own tabs");
     return;
   }
   if (op.op === "system.reload") {
+    const busy = [...new Set([...Object.keys(await active()), ...working])].filter((id) => id !== op.op_id);
+    if (busy.length) {
+      await transport.say(broker, "core", `not reloading: ${busy.length} operation(s) still running`, opFields(op));
+      await transport.result(broker, op.op_id, {
+        status: "failed", note: `the extension is busy with ${busy.length} operation(s) - not reloading; repeat when they end`,
+      });
+      return;
+    }
+    reloading = true;
     await transport.say(broker, "core", "reloading on command", opFields(op));
-    await transport.result(broker, op.op_id, { status: "done", value: {} });
+    await transport.result(broker, op.op_id, { status: "done", value: { born_at: BORN_AT } });
     await transport.flushTrace();
-    await chrome.storage.local.set({ [ACTIVE_KEY]: {} });
     chrome.runtime.reload();
     return;
   }
@@ -534,7 +572,7 @@ async function start(broker, op) {
       const outcome = await placeFile(record.tab_id, withOverride, op.args || {}, record);
       if (outcome.error) {
         await sayFor(record, `chat.attach: ${outcome.error}`);
-        await finish(op.op_id, { status: "failed", note: outcome.error }, record.tab_id);
+        await finish(op.op_id, { status: "failed", note: outcome.error, code: "attach_failed" }, record.tab_id);
         return;
       }
       op.args = { ...(op.args || {}), before: outcome.before, tiles_before: outcome.tilesBefore };
@@ -573,8 +611,7 @@ async function start(broker, op) {
     traceOp(record, "op.start_failed", { reason, raw: raw === reason ? "" : raw, final, ms: Date.now() - record.started_at });
     await sayFor(record, `could not start: ${reason}`);
     const value = final ? { gave_up: true } : {};
-    if (record.delivery_error) { value.delivery_error = record.delivery_error; }
-    await transport.result(broker, op.op_id, { status: "failed", note: `could not start: ${reason}`, value });
+    await transport.result(broker, op.op_id, { status: "failed", note: `could not start: ${reason}`, code: final ? "page_load_failed" : "start_failed", value });
   }
 }
 
@@ -583,13 +620,13 @@ async function finish(opId, payload, tabId) {
   const record = current[opId];
   const broker = (record && record.broker) || (await transport.settings()).broker;
   const value = payload.value || {};
-  if (record && record.delivery_error) { value.delivery_error = record.delivery_error; }
   // The tab stays with its session on a refusal too: the visit goes on in the same tab
   // (a project that did not open is looked up there) and closes it once, at its end.
   const keeps = !!record && !record.close && record.tab_id !== null;
   if (keeps) {
     value.session = await workspace.remember(record.tab_id);
   }
+  working.add(opId);
   const left = await dropActive(opId);
   if (record) {
     traceOp(record, "op.done", {
@@ -600,7 +637,7 @@ async function finish(opId, payload, tabId) {
   } else {
     transport.trace("op.done_unknown", { op_id: opId, tab: tabId, status: payload.status, note: payload.note });
   }
-  const reply = await transport.result(broker, opId, { ...payload, value }, keeps ? record.run_id : "");
+  const reply = await transport.result(broker, opId, { ...payload, value }, keeps ? record.run_id : "").finally(() => working.delete(opId));
   const closing = record && record.close && !keeps ? (record.tab_id !== null ? record.tab_id : tabId) : null;
   // A tab another op still works in stays open.
   const shared = closing !== null && Object.values(left || {}).some((held) => held.tab_id === closing);
@@ -621,10 +658,12 @@ async function release(broker, runId) {
   const busy = Object.values(await active())
     .filter((record) => record.tab_id !== null)
     .map((record) => record.tab_id);
-  await workspace.closeEverythingMine(runId, busy);
+  const swept = await workspace.closeEverythingMine(runId, busy);
+  const trouble = closeTrouble(swept);
+  const failedNote = trouble ? `; ${trouble}` : "";
   await transport.say(broker, "core", busy.length
-    ? `command ${runId} is no longer waiting - closed its tabs, except those busy with other work: ${busy.join(", ")}`
-    : `command ${runId} is no longer waiting - closed its tabs`);
+    ? `command ${runId} is no longer waiting - closed its tabs, except those busy with other work: ${busy.join(", ")}${failedNote}`
+    : `command ${runId} is no longer waiting - closed its tabs${failedNote}`);
 }
 
 let awake = null;
@@ -677,7 +716,7 @@ function launch(broker, op) {
       await dropActive(op.op_id).catch(() => {});
       traceOp(op, "op.crashed", { reason, ms: Date.now() - takenAt });
       await transport.say(broker, op.site || "core", `${op.op}: failed - ${reason}`, opFields(op));
-      await transport.result(broker, op.op_id, { status: "failed", note: `the extension stumbled: ${reason}` });
+      await transport.result(broker, op.op_id, { status: "failed", note: `the extension stumbled: ${reason}`, code: "extension_error" });
     })
     .catch(() => {})
     .finally(() => {
@@ -694,6 +733,7 @@ async function poll() {
   try {
     for (;;) {
       try {
+        if (reloading) { return; }
         const now = await transport.settings();
         if (now.refused) {
           return;
@@ -708,7 +748,7 @@ async function poll() {
           if (!handsFull) { transport.trace("poll.hands_full", { ops: [...taken] }); }
           handsFull = true;
           // Full hands: take nothing new, but tell the broker the worker is alive.
-          await transport.post(now.broker, "/seen", {}).catch(() => {});
+          await transport.post(now.broker, "/seen", { born_at: BORN_AT }).catch(() => {});
           await pause(2000);
           continue;
         }
@@ -724,7 +764,16 @@ async function poll() {
           await pause(3000);
           continue;
         }
-        if (asked.op) { launch(now.broker, asked.op); }
+        if (!asked.op) { continue; }
+        if (reloading) {
+          traceOp(asked.op, "op.not_started", { reason: "the extension is reloading - the broker hands it out again" });
+          return;
+        }
+        if (!(await transport.settings()).enabled) {
+          traceOp(asked.op, "op.not_started", { reason: "the extension was turned off while waiting - the broker hands it out again" });
+          return;
+        }
+        launch(now.broker, asked.op);
       } catch (error) {
         await pause(3000);
       }
@@ -842,6 +891,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
       await transport.result(record.broker, record.op_id, {
         status: "failed",
         note: "the tab was closed before the work ended",
+        code: "tab_closed",
       });
     }
   }).catch(() => {});
@@ -899,7 +949,7 @@ async function reconcileNonRepeatable(record, tab) {
     if (!after || after <= 0) { return null; }
     return {
       note: `the text of our message is in the feed ("${needle.slice(0, 24)}…"), but it may also be an earlier identical question - the send is not confirmed`,
-      payload: { status: "done", value: { url: tab.url || "", source: "checked against the page after sleep" } },
+      payload: { status: "done", value: { url: tab.url || "", unsure: true, source: "checked against the page after sleep" } },
     };
   }
   return null;
@@ -953,8 +1003,9 @@ async function recoverOne(record) {
   const left = await dropActive(record.op_id);
   const shared = Object.values(left || {}).some((held) => held.tab_id === record.tab_id);
   if (reconciled) {
-    await sayFor(record, `${record.op}: ${reconciled.note} - counting it as done`);
-    await transport.result(record.broker, record.op_id, reconciled.payload);
+    const unsure = Boolean(reconciled.payload.value && reconciled.payload.value.unsure);
+    await sayFor(record, `${record.op}: ${reconciled.note} - ${unsure ? "not confirmed" : "counting it as done"}`);
+    await transport.result(record.broker, record.op_id, { ...reconciled.payload, note: reconciled.note, code: unsure ? "send_unconfirmed" : "" });
   } else {
     await sayFor(record, `${record.op}: abandoned ${lostWhy} - not repeating`);
     await transport.result(record.broker, record.op_id, {
@@ -964,6 +1015,7 @@ async function recoverOne(record) {
         : tab
           ? `${lead}, a repeat would be unsafe, and no traces were found on the page - check the chat: webchat.py collect --task <task>`
           : `${lead}, and the tab is already closed - nothing to check against, check the chat: webchat.py collect --task <task>`,
+      code: "operation_lost",
       value: { gave_up: true },
     });
   }
@@ -995,7 +1047,7 @@ async function giveUpSilentPage(record, quietMs) {
   const note = `${PAGE_SILENT_MARK} ${record.op}: tab ${record.tab_id} gives no signal for ${Math.round(quietMs / 1000)} s (${state})`
     + ` - ${closing ? "closed the tab" : "not touching the tab"}, not repeating the operation; if it is still needed, run the command again`;
   await sayFor(record, note);
-  await transport.result(record.broker, record.op_id, { status: "failed", note });
+  await transport.result(record.broker, record.op_id, { status: "failed", note, code: "tab_unresponsive" });
   if (closing) { await workspace.close(record.tab_id).catch(() => {}); }
   if (!Object.keys(left || {}).length) { await workspace.giveBack().catch(() => {}); }
   await workspace.closeWindowIfIdle(left).catch(() => {});
@@ -1035,3 +1087,17 @@ chrome.storage.local.get({ enabled: true }).then((state) => showEnabled(state.en
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.enabled) showEnabled(changes.enabled.newValue);
 });
+
+// The popup shows this at once when opened instead of waiting for the broker.
+const STATUS_EVERY_MS = 10000;
+let statusSnapshot = null;
+
+async function saveStatus() {
+  const settings = await transport.settings();
+  if (settings.refused) return;
+  statusSnapshot = await gatherStatus(settings.broker.replace(/\/$/, ""), statusSnapshot);
+  await chrome.storage.session.set({ [STATUS_KEY]: statusSnapshot });
+}
+
+saveStatus().catch(() => {});
+setInterval(() => saveStatus().catch(() => {}), STATUS_EVERY_MS);

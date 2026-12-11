@@ -164,8 +164,9 @@ def _call_log(directories: Directories, action: str) -> None:
     switch = directories.calls / CALLS_ENABLED_FILE
     match action:
         case "on":
-            directories.calls.mkdir(parents=True, exist_ok=True)
-            switch.touch()
+            directories.calls.mkdir(mode=0o700, parents=True, exist_ok=True)
+            directories.calls.chmod(0o700)
+            switch.touch(mode=0o600)
         case "off":
             switch.unlink(missing_ok=True)
     print(f"call log: {'on' if switch.exists() else 'off'}, file: {directories.calls / CALLS_LOG_FILE}")

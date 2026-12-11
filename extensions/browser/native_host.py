@@ -85,8 +85,17 @@ def write_native(stream: BinaryIO, message: Json) -> None:
     stream.flush()
 
 
+class BridgeError(ValueError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 def running_projects(bridge: Bridge) -> list[Project]:
-    registry = json.loads(bridge.registry.read_text())
+    try:
+        registry = json.loads(bridge.registry.read_text())
+    except (OSError, ValueError) as error:
+        raise BridgeError('registry_error', 'Cannot read the mcpsilo project registry') from error
     return [
         {'name': entry['name'], 'key': entry['key'], 'browser_origins': entry['browser_origins']}
         for entry in registry['projects']
@@ -129,22 +138,25 @@ def relay(bridge: Bridge, source: BinaryIO, target: BinaryIO) -> None:
     write_native(target, {'kind': 'projects', 'projects': [entry['name'] for entry in running_projects(bridge)]})
     grant = read_native(bridge, source)
     if grant.get('kind') != 'connect' or not isinstance(grant.get('project'), str):
-        raise ValueError('Expected configured project connection')
+        raise BridgeError('protocol_error', 'Expected configured project connection')
     project = next((entry for entry in running_projects(bridge) if entry['name'] == grant['project']), None)
     if project is None:
-        raise ValueError('Project is not running')
+        raise BridgeError('project_unavailable', 'Project is not running')
 
     def permitted() -> bool:
         return project in running_projects(bridge)
 
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(10)
-        connection.connect(str(bridge.socket))
+        try:
+            connection.connect(str(bridge.socket))
+        except OSError as error:
+            raise BridgeError('gateway_unreachable', 'mcpsilo server is not reachable') from error
         with connection.makefile('rb', buffering=0) as gateway:
             send_gateway(bridge, connection,
                          {'project': project['name'], 'access_key': project['key'], 'protocol': bridge.protocol})
             if read_gateway(bridge, gateway).get('error'):
-                raise ValueError('Gateway refused the browser session')
+                raise BridgeError('gateway_refused', 'Gateway refused the browser session')
             connection.settimeout(None)
             ready: Json = {'kind': 'ready', 'project': project['name'], 'browser_origins': project['browser_origins']}
             write_native(target, ready)
@@ -188,10 +200,11 @@ def main() -> None:
             relay(Bridge.from_config(config), source, target)
         except EOFError:
             pass
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            code = error.code if isinstance(error, BridgeError) else 'bridge_error'
             message = 'Browser bridge unavailable; check mcpsilo configuration'
             with contextlib.suppress(OSError):
-                write_native(target, {'kind': 'error', 'message': message})
+                write_native(target, {'kind': 'error', 'code': code, 'message': message})
 
 
 if __name__ == '__main__':

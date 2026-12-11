@@ -10,6 +10,7 @@ from checking import (
     IN_CHAT,
     NOT_LOADED,
     PAGE_SILENT_MARK,
+    SEND_SKEW,
     UNREACHABLE_MARKS,
     Verdict,
     judge,
@@ -41,6 +42,7 @@ class Expectation:
     prompt: str = ""
     sent_at: float = 0.0
     before: dict[str, Any] = field(default_factory=dict)
+    research: bool = False
 
     @property
     def asks_for_ours(self) -> bool:
@@ -77,8 +79,13 @@ def fresh() -> Landing:
 
 def look_at_chat(visit: Visit, url: str, expectation: Expectation, download: Download | None) -> Landing:
     request: dict[str, Any] = {}
+    # A deep research report lives only in the conversation data, not in the page text.
+    if expectation.research:
+        request["history"] = True
     if download:
         request["download"] = True
+        if expectation.sent_at:
+            request["since"] = expectation.sent_at - SEND_SKEW
         request.update({key: value for key, value in (("last", download.last), ("name", download.name)) if value})
     try:
         got = visit.open_chat(url, request, DOWNLOAD_TIMEOUT if download else OPEN_TIMEOUT)

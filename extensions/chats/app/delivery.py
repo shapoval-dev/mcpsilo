@@ -1,4 +1,7 @@
-ATTACHED_TEXT = "Ответь на вопросы из приложенного файла: прочитай его целиком и выполни всё, что в нём написано."
+# Same text in extension/core/recipes.js ATTACHED_TEXT - change both.
+ATTACHED_TEXT = "Answer the questions in the attached file: read it in full and do everything it says. Answer in the language of the file."
+# The text sent before; still recognised in chats asked with it.
+EARLIER_ATTACHED_TEXTS = ("Ответь на вопросы из приложенного файла: прочитай его целиком и выполни всё, что в нём написано.",)
 DELIVERY_ATTACHMENT = "attachment"
 DELIVERY_WORDS = {
     "text": "text",

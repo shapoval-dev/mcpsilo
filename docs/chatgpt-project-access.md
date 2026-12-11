@@ -8,7 +8,7 @@ Project access through the mcpsilo MCP connector is confirmed for ChatGPT only. 
 
 ## Permission to give the project
 
-A request to ask ChatGPT about code is not by itself permission to hand over a project key: the key is a secret and opens every path the sandbox shows. Giving project access needs the owner's word for that project, unless the request already names it ("look in project X", "let it read this folder"). When the request does not name it, ask the owner once, with the project and the paths in the question. Without that word, send the question without project access (the material in the message) or stop at the question. A paid mode or deep research is a separate permission and stays so.
+A request to ask ChatGPT about code is not by itself permission to hand over a project key: the key is not a credential (a call also needs a client token or Access sign-in), but it opens every path the sandbox shows. Giving project access needs the owner's word for that project, unless the request already names it ("look in project X", "let it read this folder"). When the request does not name it, ask the owner once, with the project and the paths in the question. Without that word, send the question without project access (the material in the message) or stop at the question. A paid mode or deep research is a separate permission and stays so.
 
 ## What the key opens
 
@@ -48,6 +48,8 @@ Right after sending, the session starts two background waits at once and owns bo
 1. the answer file appears in the project and is finished: not empty, belongs to this round (the fresh name of this round's file), and has stopped changing (the same size on two checks a few seconds apart). A size that did not change for a few seconds is a hint, not proof that writing ended; if the model can mark the end (for example it writes the file under a temporary name and renames it, or ends it with a line the prompt named), ask for that in the prompt and check it;
 2. `webchat.py collect --task <task>`, which waits for the chat's answer by itself.
 
+The same holds for a table or a document: the prompt names its path and tells the model to save it there. **A picture is never asked for as a file:** the model cannot save a drawn picture into the project (checked: ChatGPT drew it and wrote neither the picture nor a note), so pictures are taken only from the chat with `collect --images`.
+
 **A round closes only on a complete answer:**
 
 - the answer file, finished and belonging to this round; the answer is read from it and the browser is not needed for it; or
@@ -57,7 +59,7 @@ A short chat summary does not close the round, even when it comes first: keep wa
 
 **One deadline per round,** taken at the send (the `--for` of `collect`, default 120 minutes, or the owner's time). Both waits end at it; a round that ran out is reported, not silently repeated and not sent again. The repeat advice of `collect` exit codes 2, 3 and 7 works inside this deadline only.
 
-**Whose waits are stopped.** The session stops only the background processes it started for this round: the other wait once the round is closed, and the file watcher when `collect` ended with `cancelled`. It never ends waits of other tasks, services or sessions. It does not run `webchat.py stop <task>` unless the owner asked to cancel the answer: `stop` ends the generation in the chat, and for a task with several services it stops all of them. When the owner cancels the work, stop both waits and run `stop` as the owner asked. A popup stop of the wait inside the tool is seen only in the `collect` result (`cancelled`); the file watcher does not learn about it by itself.
+**Whose waits are stopped.** The session stops only the background processes it started for this round: the other wait once the round is closed (when the file closed it, `webchat.py drop <task>` ends the `collect` wait without touching the chat), and the file watcher when `collect` ended with `cancelled`. It never ends waits of other tasks, services or sessions. It does not run `webchat.py stop <task>` unless the owner asked to cancel the answer: `stop` ends the generation in the chat, and for a task with several services it stops all of them. When the owner cancels the work, stop both waits and run `stop` as the owner asked. A popup stop of the wait inside the tool is seen only in the `collect` result (`cancelled`); the file watcher does not learn about it by itself.
 
 ## When the connector fails
 
@@ -68,7 +70,7 @@ A short chat summary does not close the round, even when it comes first: keep wa
 
 Several chats for one task split the work: one chat (an existing chat of the task, with access when it needs the files) prepares the material, for example N prompts as N files; each execution chat (one image style, one variant) then gets only its ready prompt in a new chat, without reading the project, so it does not reread the project N times.
 
-A chat that generates images and must save them into the project gets the access block naming the one project path, in a folder git ignores, where it saves each picture as soon as it is drawn; the session waits for that file as for any answer file, and `collect --images <dir>` stays the fallback when the file does not come. Icons and sprites are ordered on a real alpha channel.
+A chat that generates images hands them over only in the chat: the session takes each picture with `collect --images <dir>` into a folder git ignores, and the prompt asks for no picture file. Icons and sprites are ordered on a real alpha channel.
 
 ## Checking a live site: code, request or browser
 

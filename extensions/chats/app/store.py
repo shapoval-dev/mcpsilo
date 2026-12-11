@@ -146,22 +146,13 @@ def remember_chat(task_id: str, site: str, url: str, project: str = "") -> None:
         # back; a new chat opened after the deletion replaces it.
         if chat.get("status") == "deleted" and chat.get("url") == url:
             return
-        if chat.get("status") == "deleted":
+        if chat.get("status") == "deleted" or chat.get("url") != url:
             chat = {}
         chat.update({"url": url, "status": "active"})
         chat.setdefault("created", datetime.now().isoformat(timespec="seconds"))
         task["chats"][site] = chat
         if project:
             task["project"] = project
-        save(task)
-
-
-def forget_chat(task_id: str, site: str) -> None:
-    with GUARD, locked(_file(task_id)):
-        task = load(task_id)
-        if not task:
-            return
-        task["chats"].pop(site, None)
         save(task)
 
 
@@ -194,37 +185,8 @@ def last_sent(task_id: str, site: str) -> tuple[int, str, dict[str, Any]]:
     return 0, "", {}
 
 
-def task_of_chat(url: str) -> Optional[str]:
-    key = chat_key(url)
-    if not TASKS_DIR.exists() or not key:
-        return None
-    for path in TASKS_DIR.glob("*/task.json"):
-        task = json.loads(path.read_text(encoding="utf-8"))
-        if any(chat_key(chat.get("url", "")) == key and chat.get("status") == "active" for chat in task["chats"].values()):
-            return str(task["id"])
-    return None
-
-
 def chat_key(url: str) -> str:
     return re.split(r"[?#]", url or "")[0].rstrip("/").rsplit("/", 1)[-1]
-
-
-def mark_deleted(task_id: str, sites: Optional[list[str]] = None) -> list[str]:
-    with GUARD, locked(_file(task_id)):
-        task = load(task_id)
-        if not task:
-            raise SystemExit(f"task '{task_id}' is not in the store")
-        touched = []
-        for site, chat in task["chats"].items():
-            if sites and site not in sites:
-                continue
-            if chat.get("status") == "deleted":
-                continue
-            chat["status"] = "deleted"
-            chat["deleted_at"] = datetime.now().isoformat(timespec="seconds")
-            touched.append(site)
-        save(task)
-        return touched
 
 
 def exists(task_id: str) -> bool:

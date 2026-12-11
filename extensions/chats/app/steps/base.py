@@ -16,6 +16,7 @@ class Halt:
     detail: str
     retry_after: float = 0.0
     retryable: bool = False
+    throttled: bool = False
 
     @property
     def status(self) -> str:
@@ -59,7 +60,6 @@ class Context:
     journal: Journal | None = None
     landing: Landing | None = None
     fresh_project: dict[str, Any] = field(default_factory=dict)
-    opened_fresh: bool = False
     row: dict[str, Any] = field(default_factory=dict)
     lines: list[str] = field(default_factory=list)
     sent_at: float = 0.0

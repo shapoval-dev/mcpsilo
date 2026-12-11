@@ -4,7 +4,8 @@ __webchat.register({
   home: "https://claude.ai/new",
   chatMark: "/chat/",
   projects: "https://claude.ai/projects",
-  sendRequest: /\/chat_conversations\/[^/]+\/completion$/,
+  // Claude sends either by the old completion request or by the RPC ConversationService/PerformAction.
+  sendRequest: /(\/chat_conversations\/[^/]+\/completion|ConversationService\/PerformAction)$/,
   caps: [
     "probe", "project.find", "project.create", "project.delete",
     "chat.open", "chat.model", "chat.effort", "chat.send", "chat.clear", "chat.attach", "chat.check", "chat.history", "chat.delete",
@@ -27,7 +28,7 @@ __webchat.register({
     copy_button: ["button[data-testid='action-bar-copy']", "button[aria-label*='Copy']", "button[aria-label*='Копировать']"],
     model_opener: ["[data-testid='model-selector-dropdown']"],
     menu_items: ["[role='menuitemradio']", "[role='menuitem']", "[role='option']"],
-    effort_menu: ["Effort", "Усилия"],
+    effort_menu: ["Effort", "Усилия", "Уровень усилий"],
     effort_items: ["[role='menuitemradio'][data-effort-id]"],
     project_item: ["a[href*='/project/']"],
     project_title: ["div.truncate", "div"],
@@ -157,7 +158,13 @@ __webchat.register({
     return body ? { body } : { http: answer.status, note: "the conversation came as not JSON" };
   },
 
-  async transcript(ctx, id) {
+  // The page's own load of the conversation first; our request only when history is
+  // required and the page has no copy.
+  async transcript(ctx, id, ownRequest = true) {
+    const copied = await __recipes.pageCopy(id);
+    const body = (() => { try { return copied ? JSON.parse(copied) : null; } catch (error) { return null; } })();
+    if (body) { return { body: this.parse(body), from_page: true }; }
+    if (!ownRequest) { return { http: 0, note: "the page did not load the conversation, and no request of ours was made" }; }
     const got = await this.conversation(id);
     return got.body ? { body: this.parse(got.body) } : got;
   },

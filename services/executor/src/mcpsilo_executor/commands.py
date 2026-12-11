@@ -10,14 +10,17 @@ from mcpsilo_protocol import CommandRequest, CommandResult
 
 async def run_command(request: CommandRequest) -> CommandResult:
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-        process = await asyncio.create_subprocess_shell(
-            request.command,
-            cwd=request.cwd,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=stdout,
-            stderr=stderr,
-            start_new_session=True,
-        )
+        try:
+            process = await asyncio.create_subprocess_shell(
+                request.command,
+                cwd=request.cwd,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=stdout,
+                stderr=stderr,
+                start_new_session=True,
+            )
+        except OSError as error:
+            return CommandResult(exit_code=-1, stdout="", stderr=f"cannot start the command: {error}", timed_out=False)
         timed_out = False
         try:
             await asyncio.wait_for(process.wait(), timeout=request.timeout_seconds)

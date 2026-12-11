@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import config
 import tracing
 from client import WorkerSilent, log
 from cmd_chat import (
@@ -13,6 +14,7 @@ from cmd_chat import (
     add_wait_flag,
     command_ask,
     command_collect,
+    command_drop,
     command_stop,
 )
 from cmd_info import (
@@ -38,7 +40,7 @@ PLAIN_ROUTES = {
     "tasks": command_tasks,
     "capture": command_capture,
 }
-CHAT_ROUTES = {"ask": command_ask, "collect": command_collect, "stop": command_stop}
+CHAT_ROUTES = {"ask": command_ask, "collect": command_collect, "stop": command_stop, "drop": command_drop}
 
 
 def add_ask_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -84,6 +86,9 @@ def add_stop_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParse
     stop.add_argument("--url", help="chat address: stop the answer in it, without a task")
     stop.add_argument("--site", choices=list(SITES), help="chat service, if it cannot be told from the address")
     add_wait_flag(stop, STOP_LIMIT_MINUTES)
+    drop = commands.add_parser("drop", help="end the collect waits of a task whose answer is already taken (from the answer file); the chat is not touched")
+    drop.add_argument("task")
+    drop.add_argument("--to", help="only these services")
 
 
 def add_info_parsers(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -124,13 +129,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    config.keep_private()
     parser = build_parser()
     args = parser.parse_args()
     if args.command in ("log", "trace"):
         return PLAIN_ROUTES[args.command](args)
     if getattr(args, "task", None):
         tracing.TASK.set(args.task)
-    tracing.process_start("cli", argv=tracing.brief(sys.argv[1:]))
+    tracing.process_start("cli", argv=tracing.safe_argv(sys.argv[1:]))
     code: int | str | None = 1
     try:
         code = CHAT_ROUTES[args.command](args, parser) if args.command in CHAT_ROUTES else PLAIN_ROUTES[args.command](args)

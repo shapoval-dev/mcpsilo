@@ -2,12 +2,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mcpsilo_protocol import Registry, RegistryProject
+from mcpsilo_protocol.access import new_token
 
 from mcpsilo_host.edge import Edge, OutsideLogin
 from mcpsilo_host.podman import Podman, PodmanError
 from mcpsilo_host.projects import Project, ProjectPathError, ProjectsConfig, check_project
 from mcpsilo_host.sandbox import Sandbox
-from mcpsilo_host.state import Directories, new_token
+from mcpsilo_host.state import Directories
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,11 @@ class Lifecycle:
                     sandbox.down()
             except (ProjectPathError, PodmanError) as failure:
                 error = str(failure)
-            running = sandbox.is_running()
+            try:
+                running = sandbox.is_running()
+            except PodmanError as failure:
+                running = False
+                error = error or str(failure)
             available = running and project.enabled
             states.append(ProjectState(project, running, error))
             registry.put(

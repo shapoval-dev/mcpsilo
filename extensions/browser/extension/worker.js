@@ -1,4 +1,4 @@
-import {OwnedTabs,pageTool,sleep} from "./owned_tabs.js";
+import {OwnedTabs,control,pageTool,sleep} from "./owned_tabs.js";
 import {UPLOAD_MAX_BYTES,UPLOAD_PART_CHARS,WAIT_FOR_SECONDS,problem,tools} from "./schema.js";
 import {answerDialog,openDialog,watchDialogs,withDebugger} from "./debugger.js";
 import * as input from "./input.js";
@@ -29,7 +29,10 @@ function showState() {
 }
 
 function close(session) {
-  if (sessions.get(session.project) === session) sessions.delete(session.project);
+  if (sessions.get(session.project) === session) {
+    if (links.get(session.project)?.phase === "ready") links.set(session.project,{phase:"lost",error:"connection_lost"});
+    sessions.delete(session.project);
+  }
   try { session.port.disconnect(); } catch {}
   const tabs = session.tabs;
   session.tabs = null;
@@ -46,20 +49,67 @@ function closeAll() {
   return Promise.all([...closing]);
 }
 
+const DISCOVERY_MS = 15000;
+const LINK_MS = 20000;
+const bridge = {phase:"connecting",error:"",projects:null};
+const links = new Map();
+
+function lastErrorText() {
+  return String(chrome.runtime.lastError?.message || "");
+}
+
+function bridgeFailed(code) {
+  bridge.phase = "failed";
+  bridge.error = code;
+}
+
+function linkFailed(project,phase,code) {
+  if (bridge.projects && !bridge.projects.includes(project)) return;
+  links.set(project,{phase,error:code});
+}
+
+function hostCode(text) {
+  return /not found|forbidden|not installed/i.test(text) ? "native_host_missing" : "bridge_closed";
+}
+
 function discover() {
   if (!enabled || discovering) return;
   discovering = true;
+  if (bridge.phase !== "failed") bridge.phase = "connecting";
   let port;
   try {
     port = chrome.runtime.connectNative(nativeName);
-  } catch {
+  } catch (error) {
     discovering = false;
+    bridgeFailed(hostCode(String(error?.message || error)));
     return;
   }
-  const session = {project:null,port,tabs:null};
+  const session = {project:null,port,tabs:null,listed:false,error:"",timer:null};
+  session.timer = setTimeout(() => {
+    if (session.project === null && !session.listed) {
+      discovering = false;
+      bridgeFailed("bridge_timeout");
+      try { port.disconnect(); } catch {}
+    } else if (session.project !== null && !session.tabs && sessions.get(session.project) === session) {
+      linkFailed(session.project,"failed","link_timeout");
+      void close(session);
+    }
+  },DISCOVERY_MS);
   port.onDisconnect.addListener(() => {
-    void chrome.runtime.lastError;
-    if (session.project === null) discovering = false;
+    const reason = lastErrorText();
+    clearTimeout(session.timer);
+    if (session.project === null) {
+      discovering = false;
+      if (!session.listed && enabled) bridgeFailed(session.error || hostCode(reason));
+    } else if (sessions.get(session.project) === session && enabled) {
+      if (session.tabs) {
+        linkFailed(session.project,"lost",session.error || "connection_lost");
+        void close(session);
+        discover();
+        return;
+      }
+      linkFailed(session.project,"failed",session.error || "bridge_closed");
+    }
     void close(session);
   });
   port.onMessage.addListener(message => {
@@ -68,25 +118,51 @@ function discover() {
       void closeAll().finally(() => chrome.runtime.reload());
       return;
     }
+    if (message?.kind === "error") {
+      session.error = typeof message.code === "string" && message.code ? message.code : "bridge_error";
+      return;
+    }
     if (session.project === null) {
       discovering = false;
-      const names = message?.kind === "projects" && Array.isArray(message.projects) ? message.projects : [];
-      const project = names.find(name => typeof name === "string" && !sessions.has(name));
+      clearTimeout(session.timer);
+      const names = message?.kind === "projects" && Array.isArray(message.projects)
+        && message.projects.every(name => typeof name === "string") ? message.projects : null;
+      if (names === null) {
+        bridgeFailed("protocol_error");
+        try { port.disconnect(); } catch {}
+        return;
+      }
+      session.listed = true;
+      bridge.phase = "ok";
+      bridge.error = "";
+      bridge.projects = names;
+      for (const project of [...links.keys()]) if (!names.includes(project)) links.delete(project);
+      const project = names.find(name => !sessions.has(name));
       if (!enabled || project === undefined) {
         try { port.disconnect(); } catch {}
         return;
       }
       session.project = project;
       sessions.set(project,session);
+      links.set(project,{phase:"connecting",error:links.get(project)?.error || ""});
+      session.timer = setTimeout(() => {
+        if (!session.tabs && sessions.get(project) === session) {
+          linkFailed(project,"failed","link_timeout");
+          void close(session);
+        }
+      },LINK_MS);
       port.postMessage({kind:"connect",project});
       discover();
     } else if (message?.kind === "ready" && message.project === session.project && !session.tabs
       && Array.isArray(message.browser_origins)) {
+      clearTimeout(session.timer);
       session.tabs = new OwnedTabs(session.project,message.browser_origins,() => sessions.get(session.project) === session && enabled);
+      links.set(session.project,{phase:"ready",error:""});
       showState();
     } else if (message?.kind === "request" && session.tabs) {
       void respond(session,message.request);
     } else {
+      linkFailed(session.project,session.tabs ? "lost" : "failed","protocol_error");
       void close(session);
     }
   });
@@ -167,6 +243,8 @@ async function untilDialog(tabId,work) {
 }
 
 async function real(scope,work) {
+  const alive = await control(scope,"check").catch(() => ({ok:false}));
+  if (!alive.ok) throw new Error("The page changed before the action; nothing was done. Take a new snapshot");
   try {
     return await untilDialog(scope.tabId,withDebugger(scope.tabId,command => work(command)));
   } catch (error) {
@@ -256,7 +334,12 @@ async function selectOption(tabs,_,args) {
   await aimed(scope,"aim",{uid:args.uid,purpose:"Choose"});
   const native = await pageTool(scope,"native_select",{uid:args.uid,text:args.option});
   if (!native.ok) return failure(native.error);
-  if (native.native) return text("Chose "+JSON.stringify(args.option)+" in "+native.text+"\n"+(await settle(tabs,scope)).text);
+  if (native.native) {
+    const seen = await settle(tabs,scope);
+    const held = await pageTool(await tabs.document(args.pageId),"value",{uid:args.uid}).catch(() => ({ok:false}));
+    if (held.ok && held.value === native.value) return text("Chose "+JSON.stringify(args.option)+" in "+native.text+"\n"+seen.text);
+    return failure("Chose "+JSON.stringify(args.option)+", but the list now holds "+(held.ok ? JSON.stringify(held.value) : "nothing readable")+"; the page changed or rejected the choice\n"+seen.text);
+  }
   await aimed(scope,"aim",{uid:args.uid,purpose:"Click"});
   await pageTool(scope,"mark_options",{});
   await real(scope,async command => input.click(command,scope.tabId,await where(scope,"main",true)));
@@ -277,10 +360,11 @@ async function selectOption(tabs,_,args) {
   const seen = await settle(tabs,scope);
   const after = await pageTool(await tabs.document(args.pageId),"state",{uid:args.uid}).catch(() => ({ok:false}));
   const wanted = args.option.toLowerCase();
-  const code = wanted.split(/[\s-]+/)[0];
-  const shown = after.ok ? (after.shown || after.text).toLowerCase() : "";
-  const confirmed = after.ok && (shown.includes(wanted) || (code.length >= 2 && shown.split(/[^\p{L}\p{N}]+/u).includes(code))
-    || /now [^;]*(aria-selected=true|data-state=checked)/.test(seen.text));
+  const code = /^\s*(\S{2,5})\s+-\s+\S/.test(args.option) ? wanted.split(/\s+-\s+/)[0].trim() : "";
+  const shown = after.ok ? (after.shown || after.text).toLowerCase().trim() : "";
+  const phrase = new RegExp("(^|[^\\p{L}\\p{N}])"+wanted.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"($|[^\\p{L}\\p{N}])","u");
+  const confirmed = after.ok && (phrase.test(shown) || (code && shown === code)
+    || (!shown && /now [^;]*(aria-selected=true|data-state=checked)/.test(seen.text)));
   return (confirmed ? text : failure)("Clicked option "+option.text+"\n"+seen.text+"\n"
     +(confirmed ? "Confirmed: the control now shows "+JSON.stringify(after.shown || after.text) : "Not confirmed: the control shows "+(after.ok ? JSON.stringify(after.shown || after.text) : "nothing readable")+"; take a snapshot"));
 }
@@ -337,7 +421,8 @@ async function fillTool(tabs,tool,args) {
   if (!result.ok) return pageResult(result);
   const seen = await settle(tabs,scope);
   const after = await pageTool(await tabs.document(args.pageId),"value",{uid:args.uid}).catch(() => ({ok:false}));
-  const same = after.ok && (after.value === args.value || (args.value.trim() !== "" && Number(after.value) === Number(args.value)));
+  const numeric = (value) => value.trim() !== "" && Number.isFinite(Number(value));
+  const same = after.ok && (after.value === args.value || (after.number && numeric(args.value) && numeric(after.value) && Number(after.value) === Number(args.value)));
   return same ? text("Filled; the field holds the value\n"+seen.text)
     : failure("Filled, but the field now holds "+(after.ok ? JSON.stringify(after.value.slice(0,200)) : "nothing readable")+"; the page changed or rejected the value\n"+seen.text);
 }
@@ -409,6 +494,10 @@ async function setEnabled(value) {
   } else {
     await chrome.alarms.clear(retryAlarm);
     await closeAll();
+    links.clear();
+    bridge.phase = "connecting";
+    bridge.error = "";
+    bridge.projects = null;
   }
   showState();
   return popupState();
@@ -417,7 +506,12 @@ async function setEnabled(value) {
 function popupState() {
   const projects = [...sessions.values()].filter(session => session.tabs)
     .map(session => ({project:session.project,tasks:session.tabs.tasks()}));
-  return {enabled,projects};
+  return {
+    enabled,
+    bridge:{phase:bridge.phase,error:bridge.error,projects:bridge.projects},
+    links:[...links].map(([project,link]) => ({project,...link})),
+    projects,
+  };
 }
 
 async function closeTask(project,task) {
@@ -449,7 +543,7 @@ chrome.tabs.onRemoved.addListener(id => {
 chrome.runtime.onMessage.addListener((message,sender,reply) => {
   if (sender.url !== chrome.runtime.getURL("popup.html")) return false;
   const work = ready.then(() => popupAction(message));
-  work.then(reply,() => reply(popupState()));
+  work.then(reply,error => reply({...popupState(),actionError:String(error?.message || error)}));
   return true;
 });
 

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from contextvars import ContextVar
@@ -22,20 +23,92 @@ LIST_LIMIT = 30
 DEPTH_LIMIT = 5
 CODE_GLOBS = ("app/*.py", "app/steps/*.py", "extension/core/*.js", "extension/sites/*.js", "extension/page/*.js", "contract.json")
 
+# The masking rules below mirror services/gateway/src/mcpsilo_gateway/call_log.py - change both.
+SECRET_KEY = re.compile(
+    r"(access_?key|api_?key|token|secret|password|passwd|authorization|cookie|verify|credential|^sig$|signature|^pin$)",
+    re.IGNORECASE,
+)
+CONTENT_KEYS = frozenset({"prompt", "asked", "text", "answer", "body", "history", "html", "content", "chunk", "data"})
+CONTENT_FLAGS = frozenset({"--prompt"})
+LENGTH_MARK = re.compile(r"^\[\d+ chars\.\]$|^\[hidden\]$")
+URL_USERINFO = re.compile(r"((?:https?|wss?)://)[^\s/@\"'<>]+@")
+URL_TAIL = re.compile(r"((?:(?:https?|wss?)://[^\s?#\"'<>]+)|(?<![\w.])/[\w\-./%~]*)[?#][^\s\"'<>]*")
+SECRET_PARAM = re.compile(
+    r"([\"']?)\b([A-Za-z_]*(?:token|secret|password|passwd|authorization|cookie|credential|signature|verify)|access_?key|api_?key|sig)\1"
+    r"(\s*[=:]\s*)(\"(?:[^\"\\]|\\.)*\"|'[^']*'|(?:Bearer|Basic)\s+[^\s,;&\"'}]+|[^\s,;&\"'}]+)",
+    re.IGNORECASE,
+)
+PROJECT_KEY_LINE = re.compile(r"(access key of this project:\s*)\S+", re.IGNORECASE)
+HIDDEN = "***"
+
 RUN: ContextVar[str] = ContextVar("webchat_run", default="")
 TASK: ContextVar[str] = ContextVar("webchat_task", default="")
 
 
-def brief(value: object, depth: int = 0) -> object:
+def brief(value: object, key: str = "") -> object:
+    return _shorten(redact(value, key))
+
+
+def _shorten(value: object, depth: int = 0) -> object:
     if isinstance(value, str):
         return value if len(value) <= TEXT_LIMIT else f"{value[:TEXT_HEAD]}… [{len(value)} chars.]"
     if depth >= DEPTH_LIMIT:
         return "…"
     if isinstance(value, dict):
-        return {str(key): brief(inner, depth + 1) for key, inner in value.items()}
+        return {str(key): _shorten(inner, depth + 1) for key, inner in value.items()}
     if isinstance(value, (list, tuple)):
-        shown = [brief(inner, depth + 1) for inner in value[:LIST_LIMIT]]
+        shown = [_shorten(inner, depth + 1) for inner in value[:LIST_LIMIT]]
         return shown + [f"… {len(value) - LIST_LIMIT} more"] if len(value) > LIST_LIMIT else shown
+    return value
+
+
+def safe_argv(argv: list[str]) -> list[str]:
+    shown: list[str] = []
+    hide_next = False
+    for part in argv:
+        if hide_next:
+            shown.append(f"[{len(part)} chars.]")
+            hide_next = False
+            continue
+        flag, sep, rest = part.partition("=")
+        if flag in CONTENT_FLAGS or (flag.startswith("--") and SECRET_KEY.search(flag.lstrip("-"))):
+            if sep:
+                shown.append(f"{flag}=[{len(rest)} chars.]")
+            else:
+                shown.append(part)
+                hide_next = True
+            continue
+        shown.append(clean_text(part))
+    return shown
+
+
+def clean_text(text: str) -> str:
+    if text.lstrip()[:1] in ("{", "["):
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, (dict, list)):
+            return json.dumps(redact(parsed, content=True), ensure_ascii=False)
+    text = URL_USERINFO.sub(lambda found: f"{found.group(1)}{HIDDEN}@", text)
+    text = URL_TAIL.sub(lambda found: f"{found.group(1)}?{HIDDEN}", text)
+    text = PROJECT_KEY_LINE.sub(lambda found: f"{found.group(1)}{HIDDEN}", text)
+    return SECRET_PARAM.sub(_hide_param, text)
+
+
+def redact(value: object, key: str = "", content: bool = False) -> object:
+    if isinstance(value, str) and LENGTH_MARK.match(value):
+        return value
+    if key and SECRET_KEY.search(key):
+        return HIDDEN if value not in (None, "") else value
+    if not content and key in CONTENT_KEYS and value not in (None, ""):
+        return f"[{len(value)} chars.]" if isinstance(value, str) else "[hidden]"
+    if isinstance(value, str):
+        return clean_text(value)
+    if isinstance(value, dict):
+        return {str(inner_key): redact(inner, str(inner_key), content) for inner_key, inner in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact(inner, key, content) for inner in value]
     return value
 
 
@@ -60,7 +133,7 @@ def write(src: str, ev: str, **fields: object) -> None:
 def append(entries: list[dict[str, object]]) -> None:
     if not entries:
         return
-    lines = "".join(json.dumps(one, ensure_ascii=False, default=str) + "\n" for one in entries)
+    lines = "".join(json.dumps(redact(one), ensure_ascii=False, default=str) + "\n" for one in entries)
     try:
         with locked(TRACE_FILE):
             _rotate()
@@ -100,3 +173,9 @@ def _git(*args: str) -> str:
 
 def process_start(src: str, **fields: object) -> None:
     write(src, f"{src}.start", pid=os.getpid(), **code_version(), **fields)
+
+
+def _hide_param(found: re.Match[str]) -> str:
+    quote, name, separator, value = found.group(1), found.group(2), found.group(3), found.group(4)
+    hidden = f'"{HIDDEN}"' if value.startswith('"') else HIDDEN
+    return f"{quote}{name}{quote}{separator}{hidden}"

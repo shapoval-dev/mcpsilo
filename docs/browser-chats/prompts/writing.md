@@ -35,7 +35,7 @@ Do not put two independent questions into one message (the recipient answers the
 ## Order of a message
 
 1. **For a NEW chat** (the first message of a task, a new chat after the limit) - the reset line, before everything else (below).
-2. **The access block** - only when the model must read project files itself: the output of `mcpsilo prompt`, the allowed paths and the answer file ([Giving ChatGPT a project](../../chatgpt-project-access.md)). This is a technical block: it names exact paths and commands, and the rule "no file names" below does not apply to it.
+2. **The access block** - whenever the project can be given through mcpsilo (the owner allowed it), even when the model reads nothing: a text result (an answer, a document) goes into a file; a picture does not (it is taken with `collect --images`) at a path the block names, and that file is how the session learns the chat is done ("The result comes as a file" in [AGENT.md](../../../AGENT.md)). It holds the output of `mcpsilo prompt`, the allowed paths and the result file ([Giving ChatGPT a project](../../chatgpt-project-access.md)). This is a technical block: it names exact paths and commands, and the rule "no file names" below does not apply to it.
 3. **The task** - the question prompt (six blocks) or the task for an executor.
 
 A message to an already active task chat (clarification, follow-up letter, correction) has no reset line: context is needed there.

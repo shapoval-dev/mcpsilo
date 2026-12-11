@@ -4,6 +4,8 @@ __webchat.register({
   home: "https://chatgpt.com/",
   chatMark: "/c/",
   shareMark: "/share/",
+  // The page loads the conversation itself (backend-api/conversations/<id>): check reads that copy.
+  pageLoadsConversation: true,
   projects: "https://chatgpt.com/projects",
   // The page request that carries the question: chat.send confirms
   // the send by it (prepare and resume do not fit).
@@ -41,7 +43,7 @@ __webchat.register({
       "[data-chatgpt-search-unit-key$=':assistant'] [data-chatgpt-selection-message-id]",
     ],
     request: ["[data-message-author-role='user']", "[data-chatgpt-search-unit-key$=':user']"],
-    login_marker: ["[data-testid='login-button']", "a[href*='/auth/login']"],
+    login_marker: ["[data-testid='login-button']", "a[href*='/auth/login']", "textarea#mobile-composer-prompt"],
     copy_button: [
       "[data-testid='copy-turn-action-button'][aria-label*='ответ']",
       "[data-testid='copy-turn-action-button'][aria-label*='response']",
@@ -82,7 +84,7 @@ __webchat.register({
     link_marks: ["/g/g-p-", "/c/"],
     // A page of a chat that the service did not return (429 on the conversation): instead of the feed and
     // the input field - this text and the button "Попробовать снова".
-    conversation_failed_words: ["Не удалось загрузить этот разговор", "Unable to load conversation"],
+    conversation_failed_words: ["Не удалось загрузить этот разговор", "Unable to load conversation", "Из-за временного ограничения не удалось загрузить этот чат", "temporary limit"],
     attachment_input: [
       "#upload-files",
       "input[type='file'][aria-label='Прикрепить файлы']",
@@ -175,20 +177,6 @@ __webchat.register({
     return got && got.ok ? ((await got.json().catch(() => ({}))) || {}).accessToken || "" : "";
   },
 
-  // Whether the person is logged in - by the word of the service, not by the markup: without
-  // login /api/auth/session returns an object without accessToken and without user (only
-  // WARNING_BANNER), and the page draws a lightweight layout with
-  // textarea#mobile-composer-prompt, on which the login markers do not match.
-  // null - the service did not answer, nothing to judge by.
-  async signedIn() {
-    const got = await fetch("/api/auth/session", { credentials: "include", cache: "no-store" }).catch(() => null);
-    if (!got || !got.ok) { return null; }
-    const body = await got.json().catch(() => null);
-    if (!body || typeof body !== "object") { return null; }
-    this.token = body.accessToken || "";
-    return !!(body.accessToken || body.user);
-  },
-
   // "Failed to fetch" in the first second of a fresh tab is a network failure, not
   // a service answer (about every twentieth export): two retries with a pause.
   // once - exactly one request, without retries and without reissuing the token: this is how
@@ -199,7 +187,8 @@ __webchat.register({
       cache: "no-store",
       headers: { accept: "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     });
-    let token = this.token || await this.session();
+    // The token is asked once per page and kept: one session request, not one per call.
+    let token = this.token || (this.token = await this.session());
     if (once) { return { answer: await fetchWith(token), token }; }
     const ask = async (bearer) => {
       for (const pause of [1500, 4000]) {
@@ -212,7 +201,7 @@ __webchat.register({
     };
     let answer = await ask(token);
     if (answer.status === 401) {
-      token = await this.session();
+      token = this.token = await this.session();
       answer = await ask(token);
     }
     return { answer, token };
@@ -281,16 +270,21 @@ __webchat.register({
     };
     visit(body);
     links.sort((first, second) => first.at - second.at);
-    const named = args && args.name ? links.filter((link) => link.path.includes(String(args.name))) : links;
+    const since = Number((args && args.since) || 0);
+    const until = Number((args && args.until) || 0);
+    const ours = links.filter((link) => (!since || link.at >= since) && (!until || link.at < until));
+    const named = args && args.name ? ours.filter((link) => link.path.includes(String(args.name))) : ours;
     // The model mentions the same path in several answers: the
     // last mention is taken - it points to the last version of the file.
     const latest = new Map();
     for (const link of named) { latest.set(link.path, link); }
     const wanted = Array.from(latest.values()).slice(-Number((args && args.last) || latest.size || 1));
     if (!wanted.length) {
-      ctx.refuse("failed", links.length
-        ? `no file links with "${args.name}"; the answers have: ${links.map((link) => link.path).join(", ")}`
-        : "no file links in the answers (sandbox:/mnt/data/...)");
+      ctx.refuse("failed", ours.length
+        ? `no file links with "${args.name}"; the answers have: ${ours.map((link) => link.path).join(", ")}`
+        : links.length
+          ? "no file links in the answer to our question; the other files in this chat belong to other questions"
+          : "no file links in the answers (sandbox:/mnt/data/...)");
     }
     const toBase64 = (blob) => new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -334,7 +328,18 @@ __webchat.register({
 
   // The conversation for check: exactly one request, without retries; a service refusal is
   // not an exception but an answer with its code.
-  async transcript(ctx, id) {
+  // The conversation for check: the page's own copy first; our own request (exactly one,
+  // without retries) only when history is required and the page has no copy.
+  async transcript(ctx, id, ownRequest = true) {
+    const copied = await __recipes.pageCopy(id);
+    if (copied) {
+      const body = (() => { try { return JSON.parse(copied); } catch (error) { return null; } })();
+      if (body) {
+        this.lastRaw = body;
+        return { body: this.parse(body), from_page: true };
+      }
+    }
+    if (!ownRequest) { return { http: 0, note: "the page did not load the conversation, and no request of ours was made" }; }
     let reply;
     try {
       reply = await this.backend(`/backend-api/conversations/${id}`, true);
@@ -840,8 +845,12 @@ __webchat.register({
       const tail = messages[messages.length - 1] || {};
       if (value.busy || tail.role !== "assistant" || tail.status === "in_progress" || tail.end_turn === false) { return value; }
       const id = (String(((args || {}).ref || {}).url || "").match(/\/c\/([0-9a-f-]{8,})/i) || [])[1];
+      // Files only from our turn: a question asked later in the same chat ends it.
+      const since = Number(args.since || 0);
+      const asked = messages.filter((message) => message.role === "user" && Number(message.at || 0) >= since);
+      const until = since && asked.length > 1 ? Number(asked[1].at || 0) : 0;
       try {
-        const got = await ctx.site.collectFiles(ctx, id, raw, args);
+        const got = await ctx.site.collectFiles(ctx, id, raw, { ...args, until });
         value.files = got.files;
       } catch (error) {
         value.files_error = String((error && error.message) || error);
@@ -888,12 +897,17 @@ __webchat.register({
       // Pictures already collected are named by the caller: without this the operation on
       // the second frame honestly returns the first.
       const known = new Set(String((args && args.known) || "").split(",").map((one) => one.trim()).filter(Boolean));
-      const reply = await ctx.site.backend(`/backend-api/conversations/${id}`).catch(() => null);
-      if (!reply || !reply.answer.ok) {
-        ctx.refuse("failed", `the service did not return the conversation: answer ${reply ? reply.answer.status : "no network"}`,
-          { http: reply ? reply.answer.status : 0 });
+      // The page's own load of the conversation first, our request only without it.
+      const copied = await __recipes.pageCopy(id, 3000);
+      let body = (() => { try { return copied ? JSON.parse(copied) : null; } catch (error) { return null; } })();
+      if (!body) {
+        const reply = await ctx.site.backend(`/backend-api/conversations/${id}`).catch(() => null);
+        if (!reply || !reply.answer.ok) {
+          ctx.refuse("failed", `the service did not return the conversation: answer ${reply ? reply.answer.status : "no network"}`,
+            { http: reply ? reply.answer.status : 0 });
+        }
+        body = await reply.answer.json().catch(() => null);
       }
-      const body = await reply.answer.json().catch(() => null);
       if (!body) { ctx.refuse("failed", "the conversation came as not JSON"); }
       const chain = ctx.site.chain(body);
       // A picture is counted ONLY from the answer: an attached reference lies in

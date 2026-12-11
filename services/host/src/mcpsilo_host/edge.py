@@ -80,9 +80,10 @@ class Edge:
             self.podman.stop(CONTAINER)
             self.podman.stop_scope(SCOPE)
             self.podman.remove(CONTAINER)
+        self.calls.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.calls.chmod(0o700)
         if not self.podman.exists("container", CONTAINER):
             self.registry.mkdir(parents=True, exist_ok=True)
-            self.calls.mkdir(parents=True, exist_ok=True)
             self.bridge.mkdir(parents=True, exist_ok=True)
             self.podman.create(
                 CONTAINER,

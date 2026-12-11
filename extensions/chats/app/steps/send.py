@@ -29,6 +29,8 @@ class AttachAndSend:
                 raise OperationFailed(attached)
             log(f"[{ctx.site}] attached file {path}")
         ctx.sent_at = time.time()
+        if question.research:
+            ctx.row["research"] = True
         sent = ctx.visit.call("chat.send", {"text": question.prompt, "research": question.research, "attachments": len(question.attachments), **ctx.scope}, SEND_TIMEOUT)
         if not sent.ok:
             sent = unsure_send(ctx.site, sent)

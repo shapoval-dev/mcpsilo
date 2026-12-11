@@ -265,7 +265,7 @@ export function pageAction(session, kind, name, args) {
       page.nodes.clear();
       const prefix = crypto.randomUUID();
       const lines = [];
-      const selectors = "h1,h2,h3,h4,h5,h6,a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=heading],[role=menuitem],[role=option],[role=tab],[role=checkbox],[role=switch],[role=listitem],[draggable=true],[role=listbox],[role=dialog],[role=img],img[alt]";
+      const selectors = "h1,h2,h3,h4,h5,h6,a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=heading],[role=menuitem],[role=option],[role=tab],[role=checkbox],[role=switch],[role=radio],[role=combobox],[role=menuitemradio],[role=menuitemcheckbox],[role=listitem],[draggable=true],[role=listbox],[role=dialog],[role=img],img[alt]";
       for (const node of document.querySelectorAll(selectors)) {
         const fileField = node instanceof HTMLInputElement && node.type === "file" && node.isConnected;
         if ((!visible(node) && !fileField) || node.closest("[contenteditable=true]")) continue;
@@ -347,7 +347,7 @@ export function pageAction(session, kind, name, args) {
       node.value = option.value;
       node.dispatchEvent(new Event("input",{bubbles:true}));
       node.dispatchEvent(new Event("change",{bubbles:true}));
-      return {ok:true,native:true,text:describe(node)};
+      return {ok:true,native:true,value:option.value,text:describe(node)};
     },
     middle() {
       const x = Math.round(innerWidth/2), y = Math.round(innerHeight/2);
@@ -370,7 +370,7 @@ export function pageAction(session, kind, name, args) {
     value() {
       const node = page.nodes.get(args.uid);
       if (!node?.isConnected) return fail("Element left the page");
-      return {ok:true,value:node instanceof HTMLSelectElement ? node.value : String(node.value ?? "")};
+      return {ok:true,value:node instanceof HTMLSelectElement ? node.value : String(node.value ?? ""),number:node instanceof HTMLInputElement && node.type === "number"};
     },
     state() {
       const node = page.nodes.get(args.uid);
