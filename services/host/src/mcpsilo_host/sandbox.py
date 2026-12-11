@@ -1,10 +1,11 @@
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
 from mcpsilo_protocol import EXECUTOR_TOKEN_VARIABLE
 
 from mcpsilo_host.edge import PROXY_PORT, Edge, ProjectNetwork
-from mcpsilo_host.images import ensure_sandbox_image
+from mcpsilo_host.images import ensure_sandbox_image, sandbox_tag
 from mcpsilo_host.podman import OWNER_KEY, PROJECT_KEY, SPEC_KEY, Podman, PodmanError
 from mcpsilo_host.projects import HostMount, Project
 
@@ -30,13 +31,13 @@ class Sandbox:
 
     def up(self, token: str) -> tuple[str, str]:
         network = self.edge.network_for(self.project.name)
-        if self._exists() and self.podman.container_label(self.container, SPEC_KEY) != self.project.spec:
+        image = ensure_sandbox_image(self.podman, self.project.image)
+        if self._exists() and self.podman.container_label(self.container, SPEC_KEY) != self._spec(image):
             self.down()
             self.podman.remove(self.container)
         if self._exists():
             token = self.podman.container_env(self.container, EXECUTOR_TOKEN_VARIABLE) or token
         else:
-            image = ensure_sandbox_image(self.podman, self.project.image)
             self.podman.create(self.container, self._create_arguments(network, token), image, self._runtime())
         if not self.podman.is_running(self.container):
             self.podman.stop_scope(self.scope)
@@ -53,6 +54,10 @@ class Sandbox:
 
     def login(self) -> int:
         return self.podman.shell(self.container, ["/bin/bash"])
+
+    def _spec(self, image: str) -> str:
+        """The project's settings plus the image id, so a rebuilt image recreates the sandbox."""
+        return hashlib.sha256(f"{self.project.spec}\n{self.podman.image_id(image)}".encode()).hexdigest()[:16]
 
     def _exists(self) -> bool:
         if not self.podman.exists("container", self.container):
@@ -75,7 +80,7 @@ class Sandbox:
             "--label",
             f"{PROJECT_KEY}={self.project.name}",
             "--label",
-            f"{SPEC_KEY}={self.project.spec}",
+            f"{SPEC_KEY}={self._spec(sandbox_tag(self.project.image))}",
             "--network",
             f"{network.name}:ip={network.sandbox_address}",
             "--security-opt",
