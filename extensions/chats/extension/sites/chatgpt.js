@@ -104,6 +104,8 @@ __webchat.register({
     upload_toast: ["[data-sonner-toast]"],
     upload_failed_words: ["Загрузка не удалась", "Upload failed", "Failed to upload", "Не удалось загрузить файл", "Unable to upload"],
     no_access: ["don't have access", "do not have access", "request access", "нет доступа", "запросить доступ"],
+    project_unavailable_words: ["Этот проект недоступен", "This project is unavailable", "Project unavailable"],
+    project_retry_words: ["Попробовать снова", "Try again"],
     delivery_error: [
       "[data-testid='regenerate-thread-error-button']",
       "[data-message-author-role='assistant'] [class*='text-token-text-error']",

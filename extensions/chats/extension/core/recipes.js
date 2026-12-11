@@ -986,6 +986,7 @@
   // the end of loading, already after the address check. So the opening is counted
   // only when the address has stayed in the project for a few more seconds.
   const PROJECT_HOLD_MS = 3000;
+  const PROJECT_RETRIES = 2;
   const holdProject = async (ctx, wanted) => {
     const need = projectBase(ctx.site, wanted);
     if (!need) { return; }
@@ -1193,12 +1194,26 @@
             ctx.refuse("failed", `project did not open: expected ${need}, the service answered ${state.status} - the project is deleted`);
           }
         }
-        const closed = await dom().waitFor(() => {
+        const unavailable = ctx.selectors.project_unavailable_words || [];
+        const settle = () => dom().waitFor(() => {
           if (left()) { return "left"; }
           if (composer(ctx)) { return "open"; }
           const text = dom().label(document.body);
+          if (dom().holdsAny(text, unavailable)) { return "unavailable"; }
           return words.some((word) => dom().holds(text, word)) ? "closed" : null;
         }, 60000);
+        let closed = await settle();
+        for (let attempt = 1; closed === "unavailable" && attempt <= PROJECT_RETRIES; attempt += 1) {
+          const retry = dom().byLabel(["button", "[role='button']"], ctx.selectors.project_retry_words || []).find(dom().visible);
+          if (!retry) { break; }
+          await ctx.report({ stage: `the service showed "project unavailable" - pressing retry, attempt ${attempt} of ${PROJECT_RETRIES}` });
+          dom().click(retry);
+          await dom().sleep(1000);
+          closed = await settle();
+        }
+        if (closed === "unavailable") {
+          ctx.refuse("failed", `project did not open: the service shows "project unavailable" for ${wanted} even after ${PROJECT_RETRIES} retries - a failure on the service side, not forgetting the project address; repeat send in a few minutes`);
+        }
         if (closed === "closed") {
           ctx.refuse("failed", `project did not open: this account has no access to it (${wanted})`);
         }
