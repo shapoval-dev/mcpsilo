@@ -10,6 +10,7 @@ class CommandRequest(BaseModel):
     command: str = Field(min_length=1)
     cwd: str = WORKSPACE
     timeout_seconds: int = Field(default=300, ge=1, le=3600)
+    stdin: str = ""
 
 
 class CommandResult(BaseModel):

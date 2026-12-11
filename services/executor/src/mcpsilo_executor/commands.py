@@ -14,7 +14,7 @@ async def run_command(request: CommandRequest) -> CommandResult:
             process = await asyncio.create_subprocess_shell(
                 request.command,
                 cwd=request.cwd,
-                stdin=asyncio.subprocess.DEVNULL,
+                stdin=asyncio.subprocess.PIPE if request.stdin else asyncio.subprocess.DEVNULL,
                 stdout=stdout,
                 stderr=stderr,
                 start_new_session=True,
@@ -23,7 +23,7 @@ async def run_command(request: CommandRequest) -> CommandResult:
             return CommandResult(exit_code=-1, stdout="", stderr=f"cannot start the command: {error}", timed_out=False)
         timed_out = False
         try:
-            await asyncio.wait_for(process.wait(), timeout=request.timeout_seconds)
+            await asyncio.wait_for(_finish(process, request.stdin), timeout=request.timeout_seconds)
         except TimeoutError:
             timed_out = True
             _kill_group(process.pid)
@@ -34,6 +34,15 @@ async def run_command(request: CommandRequest) -> CommandResult:
             stderr=_read(stderr),
             timed_out=timed_out,
         )
+
+
+async def _finish(process: asyncio.subprocess.Process, stdin: str) -> None:
+    if process.stdin is not None:
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            process.stdin.write(stdin.encode())
+            await process.stdin.drain()
+        process.stdin.close()
+    await process.wait()
 
 
 def _kill_group(pid: int) -> None:

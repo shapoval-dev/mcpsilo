@@ -11,7 +11,7 @@ from pydantic import BaseModel, JsonValue
 
 from mcpsilo_gateway.call_log import CLIENT_HEADER, CallLog
 from mcpsilo_gateway.chrome import ChromeBridge
-from mcpsilo_gateway.executor import execute
+from mcpsilo_gateway.executor import SandboxError, execute
 from mcpsilo_gateway.files import FileText, FileWritten, Shell, edit_file, read_file, write_file
 from mcpsilo_gateway.upload import PART_TOOL, UPLOAD_TOOL, BrowserCall, upload_file
 
@@ -260,14 +260,20 @@ def _project_summaries(registry_folder: Path, access_key: str) -> list[ProjectSu
 
 
 def _shell(registry_folder: Path, project: str, access_key: str) -> Shell:
-    async def shell(command: str) -> CommandResult:
-        return await _run(registry_folder, project, access_key, command, "/", FILE_TIMEOUT_SECONDS)
+    async def shell(command: str, stdin: str = "") -> CommandResult:
+        return await _run(registry_folder, project, access_key, command, "/", FILE_TIMEOUT_SECONDS, stdin)
 
     return shell
 
 
 async def _run(
-    registry_folder: Path, project: str, access_key: str, command: str, cwd: str, timeout_seconds: int
+    registry_folder: Path,
+    project: str,
+    access_key: str,
+    command: str,
+    cwd: str,
+    timeout_seconds: int,
+    stdin: str = "",
 ) -> CommandResult:
     entry = Registry.load(registry_folder).authorize(project, access_key)
     if entry is None:
@@ -275,6 +281,13 @@ async def _run(
     if not entry.running:
         raise ToolError(f"project {project} is down; the owner starts it with mcpsilo up")
     try:
-        return await execute(entry, CommandRequest(command=command, cwd=cwd, timeout_seconds=timeout_seconds))
+        return await execute(
+            entry, CommandRequest(command=command, cwd=cwd, timeout_seconds=timeout_seconds, stdin=stdin)
+        )
+    except SandboxError as error:
+        raise ToolError(
+            f"the sandbox of {project} failed (HTTP {error.status}, server error): {error.reason}; "
+            f"nothing was done; the owner can check: podman logs mcpsilo-{project}-sandbox"
+        ) from error
     except httpx.HTTPError as error:
         raise ToolError(f"sandbox of {project} did not answer: {error}") from error

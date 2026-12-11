@@ -23,7 +23,10 @@ class Executor:
             command = CommandRequest.model_validate_json(await request.body())
         except ValidationError as error:
             return JSONResponse({"error": error.errors(include_url=False)}, status_code=422)
-        result = await run_command(command)
+        try:
+            result = await run_command(command)
+        except Exception as error:
+            return JSONResponse({"error": f"{type(error).__name__}: {error}"}, status_code=500)
         return JSONResponse(result.model_dump())
 
 

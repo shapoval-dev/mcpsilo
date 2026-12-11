@@ -1,14 +1,15 @@
-import base64
 import shlex
-from collections.abc import Awaitable, Callable
 from posixpath import dirname, join
+from typing import Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
 from mcpsilo_protocol import CommandResult
 from mcpsilo_protocol.executor import WORKSPACE
 from pydantic import BaseModel
 
-Shell = Callable[[str], Awaitable[CommandResult]]
+
+class Shell(Protocol):
+    async def __call__(self, command: str, stdin: str = "") -> CommandResult: ...
 
 
 class FileText(BaseModel):
@@ -34,10 +35,9 @@ async def read_file(shell: Shell, path: str) -> FileText:
 
 async def write_file(shell: Shell, path: str, text: str) -> FileWritten:
     target = full_path(path)
-    encoded = base64.b64encode(text.encode()).decode()
     folder = shlex.quote(dirname(target))
-    command = f"mkdir -p -- {folder} && printf %s {encoded} | base64 -d > {shlex.quote(target)}"
-    _check(await shell(command), f"cannot write {target}")
+    command = f"mkdir -p -- {folder} && cat > {shlex.quote(target)}"
+    _check(await shell(command, text), f"cannot write {target}")
     return FileWritten(path=target, characters=len(text))
 
 
