@@ -8,7 +8,7 @@ Project access through the mcpsilo MCP connector is confirmed for ChatGPT only. 
 
 ## Permission to give the project
 
-A request to ask ChatGPT about code is not by itself permission to hand over a project key: the key is not a credential (a call also needs a client token or Access sign-in), but it opens every path the sandbox shows. Giving project access needs the owner's word for that project, unless the request already names it ("look in project X", "let it read this folder"). When the request does not name it, ask the owner once, with the project and the paths in the question. Without that word, send the question without project access (the material in the message) or stop at the question. A paid mode or deep research is a separate permission and stays so.
+A request to ask ChatGPT about code is not by itself permission to hand over a project key: the key is not a credential (a call also needs a client token or Access sign-in), but it opens every path the sandbox shows. Giving project access needs the owner's word for that project, unless the request already names it ("look in project X", "let it read this folder"). **The owner's standing word:** when the session works on a task of a project and the owner says to send it through mcpsilo, or to send ChatGPT a question whose answer needs that project's files or code, that is the word to give that project's access - give it without asking, after the visibility check below. When the request does not name it, ask the owner once, with the project and the paths in the question. Without that word, send the question without project access (the material in the message) or stop at the question. A paid mode or deep research is a separate permission and stays so.
 
 ## What the key opens
 
